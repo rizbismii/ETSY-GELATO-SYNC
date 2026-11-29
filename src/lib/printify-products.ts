@@ -367,6 +367,23 @@ export function buildPrintifyProductPayload(spec: PrintifyStarterSpec, images: P
   };
 }
 
+/** Titles created from the Prints desk. Catalog rebuilds leave these products alone. */
+export function isDeskOnlyPrintifyTitle(title?: string | null) {
+  return /^\s*desk\s+·/i.test(title || "");
+}
+
+export function isRemovablePrintifyExtra(
+  product: { id?: string; title?: string },
+  claimed: ReadonlySet<string>,
+  unresolvedTitles: ReadonlySet<string>,
+) {
+  if (!product.id || claimed.has(product.id)) return false;
+  const title = (product.title || "").trim().toLowerCase();
+  if (unresolvedTitles.has(title)) return false;
+  if (isDeskOnlyPrintifyTitle(product.title)) return false;
+  return true;
+}
+
 export function existingPrintifyProductId(
   products: Array<{ id?: string; title?: string }>,
   title: string,

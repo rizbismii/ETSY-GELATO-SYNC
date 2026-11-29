@@ -19,6 +19,10 @@ type Template = {
   mockup: string;
   fileName: string;
   label: string;
+  prompt: string;
+  deskImage: string;
+  added: boolean;
+  catalog: boolean;
 };
 
 type Color = { name: string; uid: string; hex: string; imageUrl: string };
@@ -33,9 +37,10 @@ export default function PrintsPage() {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState("live_hoodie_bloom");
-  const [prompt, setPrompt] = useState(
-    "Rainbow embroidered fern with the line Grow with purpose, Bloom with grace and a small gold heart underneath.",
-  );
+  const [prompt, setPrompt] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newPrompt, setNewPrompt] = useState("");
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [stamp, setStamp] = useState(0);
@@ -63,6 +68,10 @@ export default function PrintsPage() {
     () => data?.templates.find((row) => row.id === selected) || data?.templates[0],
     [data, selected],
   );
+
+  useEffect(() => {
+    setPrompt(current?.prompt || "");
+  }, [current?.id, current?.prompt]);
 
   function bust(url?: string) {
     if (!url) return "";
@@ -113,13 +122,17 @@ export default function PrintsPage() {
     }
   }
 
-  async function onUpload(file: File, clean: boolean) {
+  async function onUpload(file: File | undefined, mode: "replace" | "clean") {
     if (!current) return;
     setBusy("upload");
     try {
-      await sendFile("/api/prints/upload", { listingId: current.id, clean: clean ? "1" : "0" }, file);
+      await sendFile(
+        "/api/prints/templates/image",
+        { id: current.id, mode, title: current.title, prompt },
+        file,
+      );
       setStamp(Date.now());
-      toast.success(clean ? "Cleaned and saved as the print template" : "Uploaded print template");
+      toast.success(mode === "clean" ? "Cleaned the desk image" : "Replaced the desk image");
       await load();
     } catch (err) {
       toast.error((err as Error).message);
@@ -133,12 +146,77 @@ export default function PrintsPage() {
     setBusy("generate");
     try {
       await sendFile(
-        "/api/prints/generate",
-        { listingId: current.id, prompt, ...(key.trim() ? { openaiApiKey: key.trim() } : {}) },
+        "/api/prints/templates/image",
+        {
+          id: current.id,
+          mode: "generate",
+          title: current.title,
+          prompt,
+          ...(key.trim() ? { openaiApiKey: key.trim() } : {}),
+        },
         file,
       );
       setStamp(Date.now());
-      toast.success("Generated print template");
+      toast.success("Generated a desk image");
+      await load();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onSavePrompt() {
+    if (!current) return;
+    setBusy("prompt");
+    try {
+      await api("/api/prints/templates", {
+        method: "POST",
+        body: JSON.stringify({ action: "save", id: current.id, title: current.title, prompt }),
+      });
+      toast.success("Prompt saved on this desk");
+      await load();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onAddTemplate() {
+    setBusy("add");
+    try {
+      const result = await api<{ template: { id: string } }>("/api/prints/templates", {
+        method: "POST",
+        body: JSON.stringify({ action: "add", title: newTitle, prompt: newPrompt }),
+      });
+      setSelected(result.template.id);
+      setAdding(false);
+      setNewTitle("");
+      setNewPrompt("");
+      toast.success("Print template added on this desk");
+      await load();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onDeleteTemplate() {
+    if (!current) return;
+    const message = current.added
+      ? "Delete this print template and its image from the desk? Printify, Etsy, and Shopify products stay as they are."
+      : "Remove the desk prompt and image for this template? The catalog file and shop products stay as they are.";
+    if (!window.confirm(message)) return;
+    setBusy("delete");
+    try {
+      await api("/api/prints/templates", {
+        method: "POST",
+        body: JSON.stringify({ action: "delete", id: current.id }),
+      });
+      if (current.added) setSelected("live_hoodie_bloom");
+      toast.success(current.added ? "Deleted that template from this desk" : "Removed the desk copy");
       await load();
     } catch (err) {
       toast.error((err as Error).message);
@@ -186,9 +264,9 @@ export default function PrintsPage() {
         <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Pressroom</p>
         <h1 className="font-heading text-4xl">Print templates</h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-          Generate, edit, or upload the file Printify embroidered or prints. Product photos stay
-          official Printify colour mockups{data ? ` — ${data.colors.line}` : ""}. Do not paste homemade
-          black or navy composites. The daily batch is on this page.
+          Add or edit a prompt, and replace or clean its image, on this desk. Those edits do not
+          change Printify, Etsy, or Shopify products. Product photos stay official Printify colour
+          mockups{data ? ` — ${data.colors.line}` : ""}. The daily batch is on this page.
         </p>
       </div>
 
@@ -347,38 +425,78 @@ export default function PrintsPage() {
               }`}
             >
               <p className="font-medium">{row.title}</p>
-              <p className="text-[11px] text-muted-foreground">{row.fileName}</p>
+              <p className="text-[11px] text-muted-foreground">
+                {row.added ? "On this desk" : row.fileName}
+                {row.deskImage ? " · desk image" : ""}
+              </p>
             </button>
           ))}
+          <Button type="button" variant="outline" className="w-full" onClick={() => setAdding((open) => !open)}>
+            Add print template
+          </Button>
+          {adding ? (
+            <div className="space-y-2 rounded-lg border border-border p-3">
+              <div>
+                <Label htmlFor="new-template-title">Title</Label>
+                <Input id="new-template-title" value={newTitle} onChange={(event) => setNewTitle(event.target.value)} />
+              </div>
+              <div>
+                <Label htmlFor="new-template-prompt">Prompt</Label>
+                <Textarea
+                  id="new-template-prompt"
+                  value={newPrompt}
+                  rows={3}
+                  onChange={(event) => setNewPrompt(event.target.value)}
+                />
+              </div>
+              <Button type="button" onClick={() => void onAddTemplate()} disabled={Boolean(busy) || !newTitle.trim()}>
+                {busy === "add" ? <Loader2 className="animate-spin" /> : null}
+                Save on this desk
+              </Button>
+            </div>
+          ) : null}
         </div>
 
         <div className="space-y-5">
           <Card>
             <CardContent className="grid gap-4 p-4 md:grid-cols-2">
               <div>
-                <p className="mb-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">Print file</p>
-                <ProductArt
-                  id={`${current.id}-print-${stamp}`}
-                  title={`${current.title} print file`}
-                  imageUrl={bust(current.print)}
-                  kind="print"
-                  fit="contain"
-                  className="aspect-square w-full rounded-lg"
-                />
-                <p className="mt-2 text-[11px] text-muted-foreground">{current.label}</p>
+                <p className="mb-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">
+                  {current.deskImage ? "Desk image" : "Print file"}
+                </p>
+                {current.deskImage || current.print ? (
+                  <ProductArt
+                    id={`${current.id}-print-${stamp}`}
+                    title={`${current.title} print file`}
+                    imageUrl={bust(current.deskImage || current.print)}
+                    kind="print"
+                    fit="contain"
+                    className="aspect-square w-full rounded-lg"
+                  />
+                ) : (
+                  <p className="text-sm text-muted-foreground">No image on this desk yet.</p>
+                )}
+                <p className="mt-2 text-[11px] text-muted-foreground">
+                  {current.deskImage ? "Saved on this desk. " : ""}
+                  {current.label}
+                </p>
               </div>
               <div>
                 <p className="mb-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">
                   Official product photo
                 </p>
-                <ProductArt
-                  id={`${current.id}-mockup-${stamp}`}
-                  title={current.title}
-                  imageUrl={bust(current.mockup)}
-                  kind="mockup"
-                  fit="contain"
-                  className="aspect-square w-full rounded-lg"
-                />
+                {current.mockup ? (
+                  <ProductArt
+                    id={`${current.id}-mockup-${stamp}`}
+                    title={current.title}
+                    imageUrl={bust(current.mockup)}
+                    kind="mockup"
+                    fit="contain"
+                    className="aspect-square w-full rounded-lg"
+                  />
+                ) : (
+                  <p className="text-sm text-muted-foreground">This template is only on the desk.</p>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -386,13 +504,25 @@ export default function PrintsPage() {
           <Card>
             <CardContent className="space-y-4 p-4">
               <div>
-                <p className="font-medium">AI generate</p>
+                <p className="font-medium">Prompt</p>
                 <p className="text-xs text-muted-foreground">
-                  Creates a clean print file for the selected product. Optional reference image
-                  uses edit. Save an OpenAI image key once on this desk.
+                  Add or edit the prompt for this print template. It is saved on this desk. Generate
+                  writes the image here too. Optional reference image uses edit.
                 </p>
               </div>
-              <Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={4} />
+              <Textarea
+                aria-label={`Prompt for ${current.title}`}
+                value={prompt}
+                placeholder="Add the prompt for this print template"
+                onChange={(event) => setPrompt(event.target.value)}
+                rows={4}
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => void onSavePrompt()} disabled={Boolean(busy)}>
+                  {busy === "prompt" ? <Loader2 className="animate-spin" /> : null}
+                  Save prompt
+                </Button>
+              </div>
               <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto]">
                 <div>
                   <Label htmlFor="openai-key">Image key</Label>
@@ -432,45 +562,71 @@ export default function PrintsPage() {
 
           <Card>
             <CardContent className="space-y-3 p-4">
-              <p className="font-medium">Edit or upload</p>
+              <p className="font-medium">Replace or edit the image</p>
               <p className="text-xs text-muted-foreground">
-                Upload a still. Cream paper is knocked out for embroidery products automatically
-                (hoodie 1200×1200 left chest, tee 3000×1800 large center).
+                Replace saves a new image on this desk. Clean knocks out cream paper. Catalog files
+                stay as they are. Delete removes the desk copy only.
               </p>
               <div className="flex flex-wrap gap-2">
                 <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
                   <Upload className="size-4" />
-                  Upload print template
+                  Replace image
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
                     className="hidden"
+                    disabled={Boolean(busy)}
                     onChange={(event) => {
                       const file = event.target.files?.[0];
-                      if (file) void onUpload(file, false);
+                      if (file) void onUpload(file, "replace");
                       event.target.value = "";
                     }}
                   />
                 </Label>
                 <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
                   <Wand2 className="size-4" />
-                  Upload and clean
+                  Replace and clean
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
                     className="hidden"
+                    disabled={Boolean(busy)}
                     onChange={(event) => {
                       const file = event.target.files?.[0];
-                      if (file) void onUpload(file, true);
+                      if (file) void onUpload(file, "clean");
                       event.target.value = "";
                     }}
                   />
                 </Label>
-                <Button onClick={() => void onPush()} disabled={Boolean(busy)}>
-                  {busy === "push" ? <Loader2 className="animate-spin" /> : null}
-                  Push print + Printify photos
+                <Button
+                  variant="outline"
+                  onClick={() => void onUpload(undefined, "clean")}
+                  disabled={Boolean(busy) || !current.deskImage}
+                >
+                  {busy === "upload" ? <Loader2 className="animate-spin" /> : null}
+                  Clean image
                 </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => void onDeleteTemplate()}
+                  disabled={Boolean(busy) || (!current.added && !current.deskImage && !current.prompt)}
+                >
+                  {busy === "delete" ? <Loader2 className="animate-spin" /> : null}
+                  {current.added ? "Delete from desk" : "Remove desk copy"}
+                </Button>
+                {current.catalog ? (
+                  <Button onClick={() => void onPush()} disabled={Boolean(busy)}>
+                    {busy === "push" ? <Loader2 className="animate-spin" /> : null}
+                    Push official catalog file
+                  </Button>
+                ) : null}
               </div>
+              {current.catalog ? (
+                <p className="text-xs text-muted-foreground">
+                  Push official catalog file sends the catalog print already on disk. It does not send
+                  the desk image, and it does not run on its own.
+                </p>
+              ) : null}
             </CardContent>
           </Card>
 

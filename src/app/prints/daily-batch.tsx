@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { ProductArt } from "@/components/product-art";
 import { api } from "@/lib/api";
 import {
@@ -12,45 +14,86 @@ import {
   DAILY_THEME_META,
   DAILY_WORD_OPTIONS,
   FERNORA_COLLAR_PRINT,
+  SOLD_PRINTIFY_TEMPLATES,
+  applySoldTemplate,
   dailyBatchLabel,
   designsForThemes,
   designsToSave,
   markClean,
   markGlanced,
   prepareDailyBatch,
+  soldPrintifyTemplate,
   type DailyLettering,
   type DailyTheme,
   type ReviewMark,
 } from "@/lib/daily-batch";
 
+type DeskDesign = { id: string; prompt: string; hasImage: boolean };
+
 export function DailyBatch() {
   const [mode, setMode] = useState<DailyLettering["mode"]>("none");
   const [phrases, setPhrases] = useState<Partial<Record<DailyTheme, string>>>({});
   const [themes, setThemes] = useState<DailyTheme[]>([...DAILY_THEMES]);
+  const [templateId, setTemplateId] = useState("");
   const [reviews, setReviews] = useState<Record<string, ReviewMark>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [savedPrompts, setSavedPrompts] = useState<Record<string, string>>({});
+  const [images, setImages] = useState<Record<string, boolean>>({});
+  const [stickSaved, setStickSaved] = useState(true);
   const [saved, setSaved] = useState<string[]>([]);
-  const [busy, setBusy] = useState<"push" | "clear" | null>(null);
+  const [stamp, setStamp] = useState(0);
+  const [busy, setBusy] = useState<"push" | "clear" | "submit" | "prompt" | "image" | "delete" | null>(null);
   const label = useMemo(() => dailyBatchLabel(), []);
+  const template = soldPrintifyTemplate(templateId);
 
   const lettering = useMemo<DailyLettering>(
     () => (mode === "none" ? { mode: "none" } : { mode: "words", phrases }),
     [mode, phrases],
   );
-  const prepared = useMemo(() => prepareDailyBatch(lettering), [lettering]);
+  const prepared = useMemo(() => {
+    const rows = prepareDailyBatch(lettering);
+    return templateId ? applySoldTemplate(rows, templateId) : rows;
+  }, [lettering, templateId]);
   const visible = useMemo(() => designsForThemes(prepared, themes), [prepared, themes]);
   const clean = useMemo(() => designsToSave(visible, reviews), [visible, reviews]);
   const withWords = visible.filter((row) => row.lettering).length;
 
+  function promptText(id: string, generated: string) {
+    if (drafts[id] !== undefined) return drafts[id];
+    if (stickSaved && savedPrompts[id]) return savedPrompts[id];
+    return generated;
+  }
+
+  function promptMap() {
+    return Object.fromEntries(visible.map((row) => [row.id, promptText(row.id, row.prompt)]));
+  }
+
   useEffect(() => {
-    void api<{ files: string[] }>("/api/prints/daily")
-      .then((result) => setSaved(result.files))
+    void api<{ files: string[]; designs?: DeskDesign[] }>("/api/prints/daily")
+      .then((result) => {
+        setSaved(result.files);
+        const prompts: Record<string, string> = {};
+        const pics: Record<string, boolean> = {};
+        for (const row of result.designs || []) {
+          if (row.prompt) prompts[row.id] = row.prompt;
+          if (row.hasImage) pics[row.id] = true;
+        }
+        setSavedPrompts(prompts);
+        setImages(pics);
+      })
       .catch(() => setSaved([]));
   }, []);
+
+  function resetReview() {
+    setReviews({});
+    setDrafts({});
+    setStickSaved(false);
+  }
 
   function setLetteringMode(next: DailyLettering["mode"]) {
     setMode(next);
     if (next === "none") setPhrases({});
-    setReviews({});
+    resetReview();
   }
 
   function pickLine(theme: DailyTheme, line: string) {
@@ -61,13 +104,26 @@ export function DailyBatch() {
       else next[theme] = line;
       return next;
     });
-    setReviews({});
+    resetReview();
   }
 
   function toggleTheme(theme: DailyTheme) {
     setThemes((current) =>
       current.includes(theme) ? current.filter((item) => item !== theme) : [...current, theme],
     );
+  }
+
+  async function refreshDesk() {
+    const result = await api<{ files: string[]; designs?: DeskDesign[] }>("/api/prints/daily");
+    setSaved(result.files);
+    const pics: Record<string, boolean> = {};
+    const prompts: Record<string, string> = {};
+    for (const row of result.designs || []) {
+      if (row.prompt) prompts[row.id] = row.prompt;
+      if (row.hasImage) pics[row.id] = true;
+    }
+    setSavedPrompts(prompts);
+    setImages(pics);
   }
 
   async function onPush() {
@@ -77,10 +133,35 @@ export function DailyBatch() {
       const visibleReviews = Object.fromEntries(visible.map((row) => [row.id, reviews[row.id]]));
       const result = await api<{ saved: string[]; files: string[] }>("/api/prints/daily", {
         method: "POST",
-        body: JSON.stringify({ action: "push", lettering, reviews: visibleReviews }),
+        body: JSON.stringify({ action: "push", lettering, reviews: visibleReviews, templateId, prompts: promptMap() }),
       });
       setSaved(result.files);
       toast.success(`Saved ${result.saved.length} clean design${result.saved.length === 1 ? "" : "s"} on this desk`);
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onSubmit() {
+    if (!clean.length) return;
+    setBusy("submit");
+    try {
+      const visibleReviews = Object.fromEntries(visible.map((row) => [row.id, reviews[row.id]]));
+      const result = await api<{ created: string[]; left: string[] }>("/api/prints/submit", {
+        method: "POST",
+        body: JSON.stringify({ lettering, reviews: visibleReviews, templateId, prompts: promptMap() }),
+      });
+      const created = result.created?.length || 0;
+      const left = result.left?.length || 0;
+      toast.success(
+        created
+          ? `Created ${created} unpublished Printify product${created === 1 ? "" : "s"}. The existing catalog was not published.`
+          : left
+            ? `${left} already on Printify and left as ${left === 1 ? "it is" : "they are"}.`
+            : "Nothing new was submitted",
+      );
     } catch (error) {
       toast.error((error as Error).message);
     } finally {
@@ -96,11 +177,80 @@ export function DailyBatch() {
         body: JSON.stringify({ action: "clear" }),
       });
       setSaved([]);
+      setImages({});
+      setSavedPrompts({});
+      setDrafts({});
       toast.success(
         result.removed.length
-          ? `Cleared ${result.removed.length} old desk design${result.removed.length === 1 ? "" : "s"}`
+          ? `Cleared ${result.removed.length} old desk design file${result.removed.length === 1 ? "" : "s"}`
           : "No old desk designs to clear",
       );
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onSavePrompt(id: string, prompt: string) {
+    setBusy("prompt");
+    try {
+      await api("/api/prints/daily", {
+        method: "POST",
+        body: JSON.stringify({ action: "prompt", id, prompt, lettering, templateId }),
+      });
+      setSavedPrompts((current) => ({ ...current, [id]: prompt }));
+      toast.success("Prompt saved on this desk");
+      await refreshDesk();
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function sendImage(id: string, mode: "replace" | "clean", file?: File) {
+    setBusy("image");
+    try {
+      const form = new FormData();
+      form.append("id", id);
+      form.append("mode", mode);
+      if (templateId) form.append("templateId", templateId);
+      if (file) form.append("file", file);
+      const response = await fetch("/api/prints/daily/image", { method: "POST", body: form });
+      const json = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(json.error || "Request failed");
+      setImages((current) => ({ ...current, [id]: true }));
+      setStamp(Date.now());
+      toast.success(mode === "clean" ? "Cleaned the desk image" : "Replaced the desk image");
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onDelete(id: string, title: string) {
+    const ok = window.confirm(
+      `Delete the desk copy of ${title}? Printify, Etsy, and Shopify products stay as they are.`,
+    );
+    if (!ok) return;
+    setBusy("delete");
+    try {
+      await api("/api/prints/daily", { method: "POST", body: JSON.stringify({ action: "delete", id }) });
+      setImages((current) => ({ ...current, [id]: false }));
+      setSavedPrompts((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+      setDrafts((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+      setSaved((current) => current.filter((name) => name !== `${id}.json`));
+      toast.success("Deleted that design from this desk");
     } catch (error) {
       toast.error((error as Error).message);
     } finally {
@@ -115,10 +265,35 @@ export function DailyBatch() {
           <div>
             <p className="font-medium">Daily batch · {label}</p>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              {visible.length} designs on blanks the shop already sells. No words stays off until you
-              turn Words on and pick a line. Glance each print, mark the good ones clean, then push
-              only those. Push writes files on this desk. Clear removes those desk files. Printify,
-              Etsy, and Shopify products stay as they are.
+              {visible.length} designs
+              {template ? ` apply onto ${template.name}` : " on blanks the shop already sells"}. No words stays off
+              until you turn Words on and pick a line. Edit a prompt or image on this desk, glance each print, then
+              mark the good ones clean. Push and Clear stay on this desk. Submit sends only clean designs to Printify
+              as new unpublished products. It does not publish the existing catalog. Etsy and Shopify stay as they are.
+            </p>
+          </div>
+          <div>
+            <Label htmlFor="printify-template">Printify product template</Label>
+            <select
+              id="printify-template"
+              value={templateId}
+              onChange={(event) => {
+                setTemplateId(event.target.value);
+                resetReview();
+              }}
+              className="mt-1 h-9 w-full max-w-md rounded-md border border-border bg-background px-2 text-sm"
+            >
+              <option value="">Each design on its own blank</option>
+              {SOLD_PRINTIFY_TEMPLATES.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.name} · {row.product}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+              {template
+                ? `A blank already sold. All ${prepared.length} designs use ${template.name}. That product stays as it is.`
+                : "Pick a blank the shop already sells and the batch is applied onto it."}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -188,6 +363,9 @@ export function DailyBatch() {
             <Button type="button" onClick={() => void onPush()} disabled={Boolean(busy) || clean.length === 0}>
               Push {clean.length} clean
             </Button>
+            <Button type="button" onClick={() => void onSubmit()} disabled={Boolean(busy) || clean.length === 0}>
+              Submit {clean.length} clean to Printify
+            </Button>
             <Button type="button" variant="outline" onClick={() => void onClear()} disabled={Boolean(busy)}>
               Clear old desk designs
             </Button>
@@ -227,6 +405,8 @@ export function DailyBatch() {
         <div className="grid gap-4 lg:grid-cols-2">
           {visible.map((design) => {
             const mark = reviews[design.id] || { glanced: false, clean: false };
+            const prompt = promptText(design.id, design.prompt);
+            const onDesk = saved.includes(`${design.id}.json`) || Boolean(images[design.id]);
             return (
               <Card key={design.id}>
                 <CardContent className="space-y-3 p-4">
@@ -243,6 +423,21 @@ export function DailyBatch() {
                       className="aspect-[4/3] w-full rounded-lg"
                     />
                   </div>
+                  {images[design.id] ? (
+                    <div>
+                      <p className="mb-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">Desk image</p>
+                      <ProductArt
+                        id={`${design.id}-desk-${stamp}`}
+                        title={`${design.title} desk image`}
+                        imageUrl={`/api/prints/daily/image?id=${encodeURIComponent(design.id)}&v=${stamp}`}
+                        kind="print"
+                        fit="contain"
+                        className="aspect-square w-full rounded-lg"
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">No desk image yet. Replace or clean one before submitting.</p>
+                  )}
                   <div>
                     <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
                       {design.themeLabel} · {design.blankName}
@@ -253,7 +448,12 @@ export function DailyBatch() {
                       {design.lettering ? ` · Line: ${design.phrase}` : " · No seasonal lettering"}
                     </p>
                   </div>
-                  <p className="text-xs leading-5 text-muted-foreground">{design.prompt}</p>
+                  <Textarea
+                    aria-label={`Prompt for ${design.title}`}
+                    value={prompt}
+                    rows={4}
+                    onChange={(event) => setDrafts((current) => ({ ...current, [design.id]: event.target.value }))}
+                  />
                   {design.collar ? (
                     <div className="flex items-center gap-3">
                       <ProductArt
@@ -273,8 +473,16 @@ export function DailyBatch() {
                     <Button
                       type="button"
                       variant="outline"
+                      disabled={Boolean(busy)}
+                      onClick={() => void onSavePrompt(design.id, prompt)}
+                    >
+                      Save prompt
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
                       onClick={() => {
-                        void navigator.clipboard.writeText(design.prompt).then(
+                        void navigator.clipboard.writeText(prompt).then(
                           () => toast.success("Prompt copied"),
                           () => toast.error("Could not copy the prompt"),
                         );
@@ -282,6 +490,50 @@ export function DailyBatch() {
                     >
                       <Copy className="size-4" />
                       Copy prompt
+                    </Button>
+                    <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-2.5 py-1 text-sm">
+                      Replace image
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        disabled={Boolean(busy)}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (file) void sendImage(design.id, "replace", file);
+                          event.target.value = "";
+                        }}
+                      />
+                    </Label>
+                    <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-2.5 py-1 text-sm">
+                      Replace and clean
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        disabled={Boolean(busy)}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (file) void sendImage(design.id, "clean", file);
+                          event.target.value = "";
+                        }}
+                      />
+                    </Label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={Boolean(busy) || !images[design.id]}
+                      onClick={() => void sendImage(design.id, "clean")}
+                    >
+                      Clean image
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={Boolean(busy) || !onDesk}
+                      onClick={() => void onDelete(design.id, design.title)}
+                    >
+                      Delete from desk
                     </Button>
                     <Button
                       type="button"
