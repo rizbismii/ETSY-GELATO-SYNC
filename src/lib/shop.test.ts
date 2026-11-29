@@ -208,9 +208,10 @@ test("Catalog dropdown order is All, Quotes, Botanical, Scenic, Home décor, Ori
   assert.match(listings, /aspect-\[4\/5\]/);
   assert.match(listings, /Printer/);
   const prints = readFileSync(new URL("../app/prints/page.tsx", import.meta.url), "utf8");
-  assert.match(prints, /AI generate/);
-  assert.match(prints, /Upload print template/);
-  assert.match(prints, /Push print \+ Printify photos/);
+  assert.match(prints, /Save prompt/);
+  assert.match(prints, /Add print template/);
+  assert.match(prints, /Replace image/);
+  assert.match(prints, /Push official catalog file/);
   assert.match(prints, /Shared colours for this and upcoming products/);
   assert.match(readFileSync(new URL("../components/app-shell.tsx", import.meta.url), "utf8"), /\/prints/);
   assert.doesNotMatch(listings, /lg:h-full/);
