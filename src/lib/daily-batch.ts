@@ -75,7 +75,7 @@ type BlankSpec = {
   product: string;
   placement: string;
   size: string;
-  ground: "transparent" | "cream";
+  ground: PrintGround;
   mockup: string;
 };
 
@@ -191,16 +191,18 @@ const SUBJECTS: Record<DailyTheme, Record<DailyBlankId, { title: string; subject
   },
 };
 
+export type PrintGround = "transparent" | "cream" | "full";
+
 export type DailyDesign = {
   id: string;
   theme: DailyTheme;
   themeLabel: string;
-  blankId: DailyBlankId;
+  blankId: string;
   blankName: string;
   product: string;
   placement: string;
   size: string;
-  ground: "transparent" | "cream";
+  ground: PrintGround;
   mockup: string;
   title: string;
   subject: string;
@@ -249,7 +251,9 @@ export function designPrompt(design: DailyDesign, phrase: string | null) {
   const surface =
     design.ground === "transparent"
       ? `Print-ready embroidery artwork on a transparent ground, ${design.placement.toLowerCase()}, ${design.size}.`
-      : `Print-ready full-bleed artwork on a cream ground, ${design.size}.`;
+      : design.ground === "full"
+        ? `Print-ready artwork for ${design.product}, ${design.placement.toLowerCase()}, ${design.size}.`
+        : `Print-ready full-bleed artwork on a cream ground, ${design.size}.`;
   const collar =
     design.collar
       ? "Leave the Fernora wordmark off this front file. The collar print carries the brand logo."
@@ -313,6 +317,162 @@ export function markClean(marks: Record<string, ReviewMark>, id: string, clean: 
   const current = marks[id];
   if (!current?.glanced) return marks;
   return { ...marks, [id]: { glanced: true, clean } };
+}
+
+/** Sold Printify blanks. Picking one applies the whole batch onto that product. */
+export const SOLD_PRINTIFY_TEMPLATES = [
+  {
+    id: "live_tee_bloom",
+    name: "Heavy cotton tee",
+    product: "Gildan 5000",
+    placement: "Large center",
+    size: "3000×1800",
+    ground: "transparent",
+    mockup: "/catalog/catalog-tee-bloom.jpg",
+    collar: true,
+  },
+  {
+    id: "live_hoodie_bloom",
+    name: "Zip hoodie",
+    product: "Gildan 18600",
+    placement: "Left chest",
+    size: "1200×1200",
+    ground: "transparent",
+    mockup: "/catalog/catalog-hoodie-bloom.jpg",
+    collar: false,
+  },
+  {
+    id: "live_poster",
+    name: "A3 semi-gloss poster",
+    product: "A3 poster",
+    placement: "Front",
+    size: "A3",
+    ground: "cream",
+    mockup: "/catalog/catalog-poster.png",
+    collar: false,
+  },
+  {
+    id: "live_quote_breathe",
+    name: "A3 quote poster",
+    product: "A3 quote poster",
+    placement: "Front",
+    size: "A3",
+    ground: "cream",
+    mockup: "/catalog/catalog-breathe-here.png",
+    collar: false,
+  },
+  {
+    id: "live_botanical_kowhai",
+    name: "18×24 botanical print",
+    product: "18×24 poster",
+    placement: "Front",
+    size: "18×24 in",
+    ground: "cream",
+    mockup: "/catalog/catalog-kowhai-botanical.png",
+    collar: false,
+  },
+  {
+    id: "live_canvas_harbour",
+    name: "12×12 harbour canvas",
+    product: "12×12 canvas",
+    placement: "Front",
+    size: "12×12",
+    ground: "full",
+    mockup: "/catalog/catalog-harbour-morning.png",
+    collar: false,
+  },
+  {
+    id: "live_frame_kind",
+    name: "12×16 oak frame",
+    product: "12×16 framed print",
+    placement: "Front",
+    size: "12×16",
+    ground: "full",
+    mockup: "/catalog/catalog-kind-light.png",
+    collar: false,
+  },
+  {
+    id: "live_sneaker_star",
+    name: "Mens mesh sneakers",
+    product: "Mens mesh sneakers",
+    placement: "Both shoes",
+    size: "mesh pair",
+    ground: "full",
+    mockup: "/catalog/catalog-camo-sneakers-angle.jpg",
+    collar: false,
+  },
+  {
+    id: "live_sneaker_star_w",
+    name: "Womens mesh sneakers",
+    product: "Womens mesh sneakers",
+    placement: "Both shoes",
+    size: "mesh pair",
+    ground: "full",
+    mockup: "/catalog/catalog-star-sneakers-w-angle.jpg",
+    collar: false,
+  },
+] as const satisfies readonly {
+  id: string;
+  name: string;
+  product: string;
+  placement: string;
+  size: string;
+  ground: PrintGround;
+  mockup: string;
+  collar: boolean;
+}[];
+
+export type SoldPrintifyTemplate = (typeof SOLD_PRINTIFY_TEMPLATES)[number];
+
+export function soldPrintifyTemplate(id: string) {
+  return SOLD_PRINTIFY_TEMPLATES.find((row) => row.id === id) || null;
+}
+
+/** Retarget every design onto one blank the shop already sells. Ids stay put. */
+export function applySoldTemplate(rows: PreparedDesign[], templateId: string) {
+  const template = soldPrintifyTemplate(templateId);
+  if (!template) throw new Error("Choose a Printify product template the shop already sells");
+  return rows.map((row) => {
+    const design: DailyDesign = {
+      id: row.id,
+      theme: row.theme,
+      themeLabel: row.themeLabel,
+      blankId: template.id,
+      blankName: template.name,
+      product: template.product,
+      placement: template.placement,
+      size: template.size,
+      ground: template.ground,
+      mockup: template.mockup,
+      title: row.title,
+      subject: row.subject,
+      collar: template.collar ? FERNORA_COLLAR_PRINT : null,
+    };
+    return {
+      ...design,
+      phrase: row.phrase,
+      prompt: designPrompt(design, row.phrase),
+      lettering: row.lettering,
+    };
+  });
+}
+
+export function deskDesignTitle(design: { themeLabel: string; title: string }) {
+  return `Desk · ${design.themeLabel} · ${design.title}`;
+}
+
+/** A non-empty prompt replaces the generated one. Empty keeps the generated prompt. */
+export function applyPromptMap(rows: PreparedDesign[], prompts: unknown) {
+  if (!prompts || typeof prompts !== "object") return rows;
+  const table = prompts as Record<string, unknown>;
+  return rows.map((row) => {
+    const value = table[row.id];
+    if (typeof value !== "string") return row;
+    const prompt = value.trim();
+    if (!prompt) return row;
+    if (prompt.length > 4000) throw new Error("Prompt is too long");
+    return { ...row, prompt };
+  });
 }
 
 /** Push set: glanced and marked clean, and still in the batch being reviewed. */

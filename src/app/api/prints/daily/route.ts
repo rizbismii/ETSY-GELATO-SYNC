@@ -1,11 +1,21 @@
 import {
+  applyPromptMap,
+  applySoldTemplate,
   designsToSave,
   prepareDailyBatch,
+  soldPrintifyTemplate,
   type DailyLettering,
   type DailyTheme,
   type ReviewMark,
 } from "@/lib/daily-batch";
-import { clearDeskBatch, deskBatchDirectory, listDeskBatch, saveDeskBatch } from "@/lib/daily-batch-desk";
+import {
+  clearDeskBatch,
+  deleteDeskDesign,
+  deskBatchDirectory,
+  listDeskBatch,
+  listDeskDesignRecords,
+  saveDeskBatch,
+} from "@/lib/daily-batch-desk";
 
 export const dynamic = "force-dynamic";
 
@@ -36,27 +46,64 @@ function reviewsFrom(value: unknown) {
   return reviews;
 }
 
+function batchFrom(body: { lettering?: unknown; templateId?: unknown; prompts?: unknown }) {
+  let rows = prepareDailyBatch(letteringFrom(body.lettering));
+  const templateId = typeof body.templateId === "string" ? body.templateId.trim() : "";
+  if (templateId) {
+    if (!soldPrintifyTemplate(templateId)) {
+      throw new Error("Choose a Printify product template the shop already sells");
+    }
+    rows = applySoldTemplate(rows, templateId);
+  }
+  return applyPromptMap(rows, body.prompts);
+}
+
 export async function GET() {
-  const files = await listDeskBatch(deskBatchDirectory());
-  return Response.json({ ok: true, files, scope: "desk" });
+  const dir = deskBatchDirectory();
+  const files = await listDeskBatch(dir);
+  const designs = await listDeskDesignRecords(dir);
+  return Response.json({ ok: true, files, designs, scope: "desk" });
 }
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as { action?: unknown; lettering?: unknown; reviews?: unknown };
+    const body = (await request.json()) as {
+      action?: unknown;
+      lettering?: unknown;
+      reviews?: unknown;
+      templateId?: unknown;
+      prompts?: unknown;
+      id?: unknown;
+      prompt?: unknown;
+    };
     const dir = deskBatchDirectory();
     if (body.action === "clear") {
       const removed = await clearDeskBatch(dir);
       return Response.json({ ok: true, removed, scope: "desk" });
     }
+    if (body.action === "delete") {
+      const id = String(body.id || "");
+      const allowed = new Set(prepareDailyBatch().map((row) => row.id));
+      if (!allowed.has(id)) throw new Error("Unknown design");
+      const removed = await deleteDeskDesign(dir, id);
+      return Response.json({ ok: true, removed, scope: "desk" });
+    }
+    if (body.action === "prompt") {
+      const id = String(body.id || "");
+      const rows = batchFrom({ ...body, prompts: { [id]: body.prompt } });
+      const row = rows.find((item) => item.id === id);
+      if (!row) throw new Error("Unknown design");
+      await saveDeskBatch(dir, [row]);
+      return Response.json({ ok: true, id, scope: "desk" });
+    }
     if (body.action === "push") {
-      const clean = designsToSave(prepareDailyBatch(letteringFrom(body.lettering)), reviewsFrom(body.reviews));
+      const clean = designsToSave(batchFrom(body), reviewsFrom(body.reviews));
       if (!clean.length) throw new Error("Glance a design and mark it clean before pushing");
       const saved = await saveDeskBatch(dir, clean);
       const files = await listDeskBatch(dir);
       return Response.json({ ok: true, saved, files, scope: "desk" });
     }
-    throw new Error("Choose push or clear");
+    throw new Error("Choose push, clear, or delete");
   } catch (error) {
     return Response.json({ error: (error as Error).message }, { status: 400 });
   }

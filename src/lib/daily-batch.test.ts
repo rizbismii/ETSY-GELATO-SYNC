@@ -12,13 +12,18 @@ import {
   FERNORA_COLLAR_PRINT,
   dailyBatchLabel,
   dailyBatchSummary,
+  applyPromptMap,
+  applySoldTemplate,
+  deskDesignTitle,
   designsToSave,
   markClean,
   markGlanced,
   phraseForTheme,
   prepareDailyBatch,
+  SOLD_PRINTIFY_TEMPLATES,
 } from "./daily-batch.ts";
-import { clearDeskBatch, resolveDeskBatchFile, saveDeskBatch } from "./daily-batch-desk.ts";
+import { clearDeskBatch, deleteDeskDesign, resolveDeskBatchFile, saveDeskBatch } from "./daily-batch-desk.ts";
+import { isDeskOnlyPrintifyTitle, isRemovablePrintifyExtra } from "./printify-products.ts";
 
 const allLines = DAILY_THEMES.flatMap((theme) => DAILY_WORD_OPTIONS[theme].map((row) => row.line));
 
@@ -121,11 +126,12 @@ test("clear removes desk batch files and leaves files outside that folder", asyn
   await mkdir(desk);
   const rows = prepareDailyBatch().slice(0, 1);
   await saveDeskBatch(desk, rows);
+  await writeFile(path.join(desk, `${rows[0].id}.png`), "img");
   await writeFile(path.join(desk, "notes.txt"), "keep");
   await writeFile(path.join(root, "credentials.json"), "{}");
   assert.throws(() => resolveDeskBatchFile(desk, "../credentials"));
   const removed = await clearDeskBatch(desk);
-  assert.deepEqual(removed, [`${rows[0].id}.json`]);
+  assert.deepEqual(removed, [`${rows[0].id}.json`, `${rows[0].id}.png`]);
   assert.equal(existsSync(path.join(desk, "notes.txt")), true);
   assert.equal(existsSync(path.join(root, "credentials.json")), true);
   assert.equal(existsSync(path.join(desk, `${rows[0].id}.json`)), false);
@@ -148,7 +154,86 @@ test("the batch stays on the prints page and does not delete shop products", () 
     assert.doesNotMatch(source, /credentials\.json/);
   }
   assert.match(batch, /\/api\/prints\/daily/);
+  assert.match(batch, /Submit \{clean.length\} clean to Printify/);
   assert.match(route, /action === "clear"/);
   assert.match(route, /action === "push"/);
+  assert.match(route, /action === "delete"/);
   assert.match(dailyBatchLabel(new Date("2026-11-28T04:00:00Z")), /2026/);
+  const submit = readFileSync(new URL("../app/api/prints/submit/route.ts", import.meta.url), "utf8");
+  const submitLib = readFileSync(new URL("./desk-submit.ts", import.meta.url), "utf8");
+  for (const source of [submit, submitLib]) {
+    assert.match(source, /designsToSave|submitCleanDesigns/);
+    assert.doesNotMatch(source, /publish\.json/);
+    assert.doesNotMatch(source, /method:\s*"DELETE"/);
+    assert.doesNotMatch(source, /syncFernoraCatalogToShopify/);
+    assert.doesNotMatch(source, /deletePrintify/);
+    assert.doesNotMatch(source, /from ["']@\/lib\/(etsy|shopify)/);
+  }
+  const creator = readFileSync(new URL("./printify.ts", import.meta.url), "utf8");
+  const start = creator.indexOf("export async function createUnpublishedPrintifyDesign");
+  const end = creator.indexOf("export async function upsertPrintifyCatalogItem");
+  const body = creator.slice(start, end);
+  assert.ok(start > 0 && end > start);
+  assert.match(body, /visible: false/);
+  assert.doesNotMatch(body, /publish\.json/);
+  assert.doesNotMatch(body, /DELETE/);
+  assert.doesNotMatch(body, /syncFernora/);
+  assert.doesNotMatch(body, /deletePrintify/);
+});
+
+test("a sold Printify template receives every design and the tee keeps the collar", () => {
+  const rows = applySoldTemplate(prepareDailyBatch(), "live_tee_bloom");
+  assert.ok(rows.length >= 15 && rows.length <= 20);
+  assert.equal(rows.length, 16);
+  assert.equal(new Set(rows.map((row) => row.blankId)).size, 1);
+  assert.equal(rows[0].blankId, "live_tee_bloom");
+  assert.equal(rows.filter((row) => row.collar).length, 16);
+  const poster = applySoldTemplate(prepareDailyBatch(), "live_poster");
+  assert.equal(poster.filter((row) => row.collar).length, 0);
+  for (const row of poster) {
+    assert.equal(row.blankId, "live_poster");
+    assert.doesNotMatch(row.prompt, /collar/i);
+  }
+  assert.throws(() => applySoldTemplate(prepareDailyBatch(), "not-a-product"));
+  assert.equal(SOLD_PRINTIFY_TEMPLATES.length, 9);
+});
+
+test("prompt edits replace the generated prompt and desk titles are not catalog titles", () => {
+  const edited = applyPromptMap(applySoldTemplate(prepareDailyBatch(), "live_hoodie_bloom"), {
+    "christmas-live_tee_bloom": "  A quiet fern, no letters.  ",
+  });
+  const first = edited.find((row) => row.id === "christmas-live_tee_bloom");
+  assert.equal(first?.prompt, "A quiet fern, no letters.");
+  assert.equal(first?.blankId, "live_hoodie_bloom");
+  const titles = prepareDailyBatch().map((row) => deskDesignTitle(row));
+  const reserved = FERNORA_PRINTIFY_STARTERS.flatMap((row) => [row.title, ...(row.aliases || [])]).map((title) =>
+    title.trim().toLowerCase(),
+  );
+  for (const title of titles) {
+    assert.match(title, /^Desk · /);
+    assert.equal(reserved.includes(title.toLowerCase()), false);
+    assert.equal(isDeskOnlyPrintifyTitle(title), true);
+  }
+  assert.equal(
+    isRemovablePrintifyExtra({ id: "p1", title: titles[0] }, new Set(), new Set()),
+    false,
+  );
+  assert.equal(isRemovablePrintifyExtra({ id: "p2", title: "Old extra" }, new Set(), new Set()), true);
+  assert.throws(() => applyPromptMap(prepareDailyBatch(), { "christmas-live_tee_bloom": "x".repeat(4001) }));
+});
+
+test("delete removes one desk design and leaves the catalog file", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "fernora-one-"));
+  const desk = path.join(root, "daily-batch");
+  const catalog = path.join(root, "public", "catalog");
+  await mkdir(catalog, { recursive: true });
+  const rows = prepareDailyBatch().slice(0, 1);
+  await saveDeskBatch(desk, rows);
+  await writeFile(path.join(desk, `${rows[0].id}.png`), "img");
+  await writeFile(path.join(catalog, "print-poster-fern-arc.png"), "keep");
+  const removed = await deleteDeskDesign(desk, rows[0].id);
+  assert.deepEqual(removed.sort(), [`${rows[0].id}.json`, `${rows[0].id}.png`]);
+  assert.equal(existsSync(path.join(catalog, "print-poster-fern-arc.png")), true);
+  await assert.rejects(() => deleteDeskDesign(desk, "../public/catalog/print-poster-fern-arc"));
+  assert.equal(existsSync(path.join(catalog, "print-poster-fern-arc.png")), true);
 });

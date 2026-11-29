@@ -45,6 +45,7 @@ yarn-error.log*
 /data/public-origin.json
 /data/oauth-state.json
 /data/daily-batch/
+/data/desk-templates/
 /agent-tools
 
 # vercel
