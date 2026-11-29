@@ -1,6 +1,6 @@
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { soldPrintifyTemplate } from "./daily-batch.ts";
+import { isDesignTemplateId } from "./design-templates.ts";
 
 const IMAGE_EXTS = ["png", "jpg", "jpeg", "webp"] as const;
 
@@ -12,7 +12,7 @@ export function templateImageDirectory(root = process.cwd()) {
 export function parseTemplateImageId(value: string) {
   const id = value.trim() || "own-blank";
   if (id === "own-blank") return id;
-  if (!soldPrintifyTemplate(id)) throw new Error("Choose a Printify product template the shop already sells");
+  if (!isDesignTemplateId(id)) throw new Error("Choose a Printify product template the shop already sells");
   return id;
 }
 

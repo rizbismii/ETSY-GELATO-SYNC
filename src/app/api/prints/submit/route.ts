@@ -1,4 +1,6 @@
-import { applyPromptMap, applySoldTemplate, designsToSave, prepareDailyBatch, soldPrintifyTemplate } from "@/lib/daily-batch";
+import { applyPromptMap, applySoldTemplate, designsToSave, prepareDailyBatch } from "@/lib/daily-batch";
+import { withCodedDesignTemplates } from "@/lib/design-templates";
+import { loadPrintifyDesignTemplates } from "@/lib/design-templates-load";
 import { submitCleanDesigns } from "@/lib/desk-submit";
 
 export const dynamic = "force-dynamic";
@@ -41,10 +43,7 @@ export async function POST(request: Request) {
     let rows = prepareDailyBatch(letteringFrom(body.lettering));
     const templateId = typeof body.templateId === "string" ? body.templateId.trim() : "";
     if (templateId) {
-      if (!soldPrintifyTemplate(templateId)) {
-        throw new Error("Choose a Printify product template the shop already sells");
-      }
-      rows = applySoldTemplate(rows, templateId);
+      rows = applySoldTemplate(rows, templateId, withCodedDesignTemplates(await loadPrintifyDesignTemplates()));
     }
     rows = applyPromptMap(rows, body.prompts);
     const clean = designsToSave(rows, reviewsFrom(body.reviews));

@@ -144,7 +144,10 @@ test("the batch stays on the prints page and does not delete shop products", () 
   const desk = readFileSync(new URL("./daily-batch-desk.ts", import.meta.url), "utf8");
   const route = readFileSync(new URL("../app/api/prints/daily/route.ts", import.meta.url), "utf8");
   const batch = readFileSync(new URL("../app/prints/daily-batch.tsx", import.meta.url), "utf8");
-  const prints = readFileSync(new URL("../app/prints/page.tsx", import.meta.url), "utf8");
+  const prints = [
+    readFileSync(new URL("../app/prints/page.tsx", import.meta.url), "utf8"),
+    readFileSync(new URL("../app/prints/prints-client.tsx", import.meta.url), "utf8"),
+  ].join("\n");
   assert.equal(existsSync(new URL("../app/prints/daily/page.tsx", import.meta.url)), false);
   assert.match(prints, /<DailyBatch/);
   assert.doesNotMatch(prints, /href=["']\/prints\/daily["']/);

@@ -1,8 +1,6 @@
-import {
-  applySoldTemplate,
-  prepareDailyBatch,
-  soldPrintifyTemplate,
-} from "@/lib/daily-batch";
+import { applySoldTemplate, prepareDailyBatch } from "@/lib/daily-batch";
+import { withCodedDesignTemplates } from "@/lib/design-templates";
+import { loadPrintifyDesignTemplates } from "@/lib/design-templates-load";
 import {
   deleteDeskDesign,
   deskBatchDirectory,
@@ -22,15 +20,12 @@ const TYPES: Record<string, string> = {
   webp: "image/webp",
 };
 
-function designFrom(id: string, templateId: string) {
+async function designFrom(id: string, templateId: string) {
   const allowed = new Set(prepareDailyBatch().map((row) => row.id));
   if (!allowed.has(id)) throw new Error("Unknown design");
   let rows = prepareDailyBatch();
   if (templateId) {
-    if (!soldPrintifyTemplate(templateId)) {
-      throw new Error("Choose a Printify product template the shop already sells");
-    }
-    rows = applySoldTemplate(rows, templateId);
+    rows = applySoldTemplate(rows, templateId, withCodedDesignTemplates(await loadPrintifyDesignTemplates()));
   }
   const design = rows.find((row) => row.id === id);
   if (!design) throw new Error("Unknown design");
@@ -46,7 +41,7 @@ function cleanSize(blankId: string) {
 export async function GET(request: Request) {
   try {
     const id = new URL(request.url).searchParams.get("id") || "";
-    designFrom(id, "");
+    await designFrom(id, "");
     const image =
       (await findDeskDesignImage(deskBatchDirectory(), id)) ||
       (await findDeskDesignImage(legacyPublicDeskDirectory(), id));
@@ -68,7 +63,7 @@ export async function POST(request: Request) {
     const id = String(form.get("id") || "");
     const templateId = String(form.get("templateId") || "");
     const mode = String(form.get("mode") || "replace");
-    const design = designFrom(id, templateId);
+    const design = await designFrom(id, templateId);
     const dir = deskBatchDirectory();
     const file = form.get("file");
     let bytes = file instanceof File ? new Uint8Array(await file.arrayBuffer()) : null;
