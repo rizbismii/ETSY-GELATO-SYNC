@@ -207,7 +207,10 @@ test("Catalog dropdown order is All, Quotes, Botanical, Scenic, Home décor, Ori
   assert.match(listings, /Print templates/);
   assert.match(listings, /aspect-\[4\/5\]/);
   assert.match(listings, /Printer/);
-  const prints = readFileSync(new URL("../app/prints/page.tsx", import.meta.url), "utf8");
+  const prints = [
+    readFileSync(new URL("../app/prints/page.tsx", import.meta.url), "utf8"),
+    readFileSync(new URL("../app/prints/prints-client.tsx", import.meta.url), "utf8"),
+  ].join("\n");
   assert.match(prints, /Save prompt/);
   assert.match(prints, /Add print template/);
   assert.match(prints, /Replace image/);
