@@ -14,7 +14,6 @@ import {
   DAILY_THEME_META,
   DAILY_WORD_OPTIONS,
   FERNORA_COLLAR_PRINT,
-  SOLD_PRINTIFY_TEMPLATES,
   applySoldTemplate,
   dailyBatchLabel,
   designsForThemes,
@@ -22,15 +21,19 @@ import {
   markClean,
   markGlanced,
   prepareDailyBatch,
-  soldPrintifyTemplate,
   type DailyLettering,
   type DailyTheme,
   type ReviewMark,
 } from "@/lib/daily-batch";
+import {
+  CODED_BLANK_LIMIT_NOTE,
+  printifyTemplateNotice,
+  type DesignPrintifyTemplate,
+} from "@/lib/design-templates";
 
 type DeskDesign = { id: string; prompt: string; hasImage: boolean };
 
-export function DailyBatch() {
+export function DailyBatch({ designTemplates }: { designTemplates: readonly DesignPrintifyTemplate[] }) {
   const [mode, setMode] = useState<DailyLettering["mode"]>("none");
   const [phrases, setPhrases] = useState<Partial<Record<DailyTheme, string>>>({});
   const [themes, setThemes] = useState<DailyTheme[]>([...DAILY_THEMES]);
@@ -47,8 +50,9 @@ export function DailyBatch() {
   const [templateImage, setTemplateImage] = useState(false);
   const [busy, setBusy] = useState<"push" | "clear" | "submit" | "prompt" | "image" | "delete" | "template" | "edit" | null>(null);
   const label = useMemo(() => dailyBatchLabel(), []);
-  const template = soldPrintifyTemplate(templateId);
+  const template = designTemplates.find((row) => row.id === templateId) || null;
   const templateKey = templateId || "own-blank";
+  const templateNotice = printifyTemplateNotice(template);
 
   const lettering = useMemo<DailyLettering>(
     () => (mode === "none" ? { mode: "none" } : { mode: "words", phrases }),
@@ -56,8 +60,8 @@ export function DailyBatch() {
   );
   const prepared = useMemo(() => {
     const rows = prepareDailyBatch(lettering);
-    return templateId ? applySoldTemplate(rows, templateId) : rows;
-  }, [lettering, templateId]);
+    return templateId ? applySoldTemplate(rows, templateId, designTemplates) : rows;
+  }, [designTemplates, lettering, templateId]);
   const visible = useMemo(() => designsForThemes(prepared, themes), [prepared, themes]);
   const clean = useMemo(() => designsToSave(visible, reviews), [visible, reviews]);
   const withWords = visible.filter((row) => row.lettering).length;
@@ -345,12 +349,16 @@ export function DailyBatch() {
               className="mt-1 h-9 w-full max-w-md rounded-md border border-border bg-background px-2 text-sm"
             >
               <option value="">Each design on its own blank</option>
-              {SOLD_PRINTIFY_TEMPLATES.map((row) => (
+              {designTemplates.map((row) => (
                 <option key={row.id} value={row.id}>
                   {row.name} · {row.product}
                 </option>
               ))}
             </select>
+            <p role="status" className="mt-2 text-sm" data-printify-template-notice>
+              {templateNotice}
+            </p>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">{CODED_BLANK_LIMIT_NOTE}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-2.5 py-1 text-sm">
                 Add product image
@@ -369,8 +377,8 @@ export function DailyBatch() {
             </div>
             <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
               {template
-                ? `A blank already sold. All ${prepared.length} designs use ${template.name}. That product stays as it is. The product image is a desk copy.`
-                : "Pick a blank the shop already sells and the batch is applied onto it. Add a product image for this choice. It stays on this desk."}
+                ? `All ${prepared.length} designs use ${template.name}. That product stays as it is. The product image is a desk copy.`
+                : "Each design keeps its own blank until you pick one. Add a product image for this choice. It stays on this desk."}
             </p>
             {templateImage ? (
               <ProductArt

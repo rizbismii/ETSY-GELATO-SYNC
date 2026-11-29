@@ -428,9 +428,24 @@ export function soldPrintifyTemplate(id: string) {
   return SOLD_PRINTIFY_TEMPLATES.find((row) => row.id === id) || null;
 }
 
-/** Retarget every design onto one blank the shop already sells. Ids stay put. */
-export function applySoldTemplate(rows: PreparedDesign[], templateId: string) {
-  const template = soldPrintifyTemplate(templateId);
+type ApplyTemplate = {
+  id: string;
+  name: string;
+  product: string;
+  placement: string;
+  size: string;
+  ground: PrintGround;
+  mockup: string;
+  collar: boolean;
+};
+
+/** Retarget every design onto one blank. Ids stay put. Defaults to blanks the shop already sells. */
+export function applySoldTemplate(
+  rows: PreparedDesign[],
+  templateId: string,
+  templates: readonly ApplyTemplate[] = SOLD_PRINTIFY_TEMPLATES,
+) {
+  const template = templates.find((row) => row.id === templateId) || null;
   if (!template) throw new Error("Choose a Printify product template the shop already sells");
   return rows.map((row) => {
     const design: DailyDesign = {

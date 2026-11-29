@@ -3,11 +3,12 @@ import {
   applySoldTemplate,
   designsToSave,
   prepareDailyBatch,
-  soldPrintifyTemplate,
   type DailyLettering,
   type DailyTheme,
   type ReviewMark,
 } from "@/lib/daily-batch";
+import { withCodedDesignTemplates } from "@/lib/design-templates";
+import { loadPrintifyDesignTemplates } from "@/lib/design-templates-load";
 import {
   clearDeskBatch,
   deleteDeskDesign,
@@ -48,14 +49,11 @@ function reviewsFrom(value: unknown) {
   return reviews;
 }
 
-function batchFrom(body: { lettering?: unknown; templateId?: unknown; prompts?: unknown }) {
+async function batchFrom(body: { lettering?: unknown; templateId?: unknown; prompts?: unknown }) {
   let rows = prepareDailyBatch(letteringFrom(body.lettering));
   const templateId = typeof body.templateId === "string" ? body.templateId.trim() : "";
   if (templateId) {
-    if (!soldPrintifyTemplate(templateId)) {
-      throw new Error("Choose a Printify product template the shop already sells");
-    }
-    rows = applySoldTemplate(rows, templateId);
+    rows = applySoldTemplate(rows, templateId, withCodedDesignTemplates(await loadPrintifyDesignTemplates()));
   }
   return applyPromptMap(rows, body.prompts);
 }
@@ -103,14 +101,14 @@ export async function POST(request: Request) {
     }
     if (body.action === "prompt") {
       const id = String(body.id || "");
-      const rows = batchFrom({ ...body, prompts: { [id]: body.prompt } });
+      const rows = await batchFrom({ ...body, prompts: { [id]: body.prompt } });
       const row = rows.find((item) => item.id === id);
       if (!row) throw new Error("Unknown design");
       await saveDeskBatch(dir, [row]);
       return Response.json({ ok: true, id, scope: "desk" });
     }
     if (body.action === "push") {
-      const clean = designsToSave(batchFrom(body), reviewsFrom(body.reviews));
+      const clean = designsToSave(await batchFrom(body), reviewsFrom(body.reviews));
       if (!clean.length) throw new Error("Glance a design and mark it clean before pushing");
       const saved = await saveDeskBatch(dir, clean);
       const files = await listDeskBatch(dir);

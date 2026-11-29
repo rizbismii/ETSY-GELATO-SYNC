@@ -113,6 +113,7 @@ export type PrintifyShopProduct = {
     is_default?: boolean;
   }>;
   external?: { id?: string; handle?: string };
+  blueprint_id?: number;
 };
 
 type PrintifyProductPage = {
@@ -631,6 +632,28 @@ async function listShopProducts(shopId: number) {
   return products;
 }
 
+/** Shop products for the design-template dropdown. Empty when no token is saved. Does not publish. */
+export async function listShopDesignProducts() {
+  const creds = await getCredentials();
+  const token = usablePrintifyToken(creds.printify?.apiToken);
+  if (!token) return [];
+  try {
+    const shops = await listPrintifyShops(token);
+    const shop = pickPrintifyShop(shops);
+    if (!shop?.id) return [];
+    const products = await listShopProducts(shop.id);
+    return products.flatMap((row) => {
+      const blueprintId = Number(row.blueprint_id);
+      const title = (row.title || "").trim();
+      if (!row.id || !title || !Number.isFinite(blueprintId) || blueprintId <= 0) return [];
+      const image = row.images?.find((item) => item.src?.startsWith("https://"))?.src || "";
+      return [{ id: row.id, title, blueprintId, image }];
+    });
+  } catch {
+    return [];
+  }
+}
+
 export async function applyPrintifyGpsr(input?: { shopId?: number; token?: string }) {
   const ping = await pingPrintify(input?.token);
   const shopId = input?.shopId || ping.shopId;
@@ -897,7 +920,11 @@ export async function createUnpublishedPrintifyDesign(input: {
   imageName: string;
 }) {
   const starter = FERNORA_PRINTIFY_STARTERS.find((row) => row.key === input.blankKey);
-  if (!starter) throw new Error("Choose a Printify product template the shop already sells");
+  if (!starter) {
+    throw new Error(
+      "That blank is selected for designs. Submit still creates products only for blanks the shop already sells, and nothing was created.",
+    );
+  }
   const title = input.title.trim();
   const needle = title.toLowerCase();
   if (!needle.startsWith("desk · ")) throw new Error("Desk products use a Desk title");
