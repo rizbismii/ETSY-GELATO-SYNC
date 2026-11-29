@@ -7,6 +7,7 @@ import {
   deleteDeskDesign,
   deskBatchDirectory,
   findDeskDesignImage,
+  legacyPublicDeskDirectory,
   writeDeskDesignImage,
 } from "@/lib/daily-batch-desk";
 import { cleanedPngBytes } from "@/lib/desk-image";
@@ -46,7 +47,9 @@ export async function GET(request: Request) {
   try {
     const id = new URL(request.url).searchParams.get("id") || "";
     designFrom(id, "");
-    const image = await findDeskDesignImage(deskBatchDirectory(), id);
+    const image =
+      (await findDeskDesignImage(deskBatchDirectory(), id)) ||
+      (await findDeskDesignImage(legacyPublicDeskDirectory(), id));
     if (!image) return Response.json({ error: "No desk image for this design" }, { status: 404 });
     return new Response(Buffer.from(image.bytes), {
       headers: {
@@ -71,7 +74,11 @@ export async function POST(request: Request) {
     let bytes = file instanceof File ? new Uint8Array(await file.arrayBuffer()) : null;
     let ext = bytes ? assertImageBytes(bytes) : null;
     if (mode === "clean") {
-      const source = bytes || (await findDeskDesignImage(dir, id))?.bytes || null;
+      const source =
+        bytes ||
+        (await findDeskDesignImage(dir, id))?.bytes ||
+        (await findDeskDesignImage(legacyPublicDeskDirectory(), id))?.bytes ||
+        null;
       if (!source) throw new Error("Add an image on the desk before cleaning it");
       bytes = await cleanedPngBytes(source, cleanSize(design.blankId));
       ext = "png";

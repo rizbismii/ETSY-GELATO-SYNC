@@ -116,7 +116,12 @@ export async function generatePrintTemplate(input: {
     form.append("model", "gpt-image-1");
     form.append("prompt", prompt);
     form.append("size", "1024x1024");
-    form.append("image", new Blob([Buffer.from(input.reference)], { type: "image/png" }), "reference.png");
+    const referenceType = imageReferenceType(input.reference);
+    form.append(
+      "image",
+      new Blob([Buffer.from(input.reference)], { type: referenceType }),
+      referenceType === "image/jpeg" ? "reference.jpg" : referenceType === "image/webp" ? "reference.webp" : "reference.png",
+    );
     const edited = await fetch("https://api.openai.com/v1/images/edits", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}` },
@@ -145,6 +150,24 @@ export async function generatePrintTemplate(input: {
   };
   if (!created.ok) throw new Error(json.error?.message || `Image generate ${created.status}`);
   return decodeImage(json.data?.[0]);
+}
+
+function imageReferenceType(bytes: Uint8Array) {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return "image/jpeg";
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  return "image/png";
 }
 
 async function decodeImage(row?: { b64_json?: string; url?: string }) {

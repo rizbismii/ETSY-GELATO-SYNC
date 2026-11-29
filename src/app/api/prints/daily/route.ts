@@ -12,8 +12,10 @@ import {
   clearDeskBatch,
   deleteDeskDesign,
   deskBatchDirectory,
+  legacyPublicDeskDirectory,
   listDeskBatch,
   listDeskDesignRecords,
+  listDeskMedia,
   saveDeskBatch,
 } from "@/lib/daily-batch-desk";
 
@@ -60,9 +62,17 @@ function batchFrom(body: { lettering?: unknown; templateId?: unknown; prompts?: 
 
 export async function GET() {
   const dir = deskBatchDirectory();
+  const legacy = legacyPublicDeskDirectory();
   const files = await listDeskBatch(dir);
   const designs = await listDeskDesignRecords(dir);
-  return Response.json({ ok: true, files, designs, scope: "desk" });
+  const media = [...(await listDeskMedia(dir)), ...(await listDeskMedia(legacy))];
+  for (const name of media) {
+    if (!/\.(png|jpe?g|webp)$/i.test(name)) continue;
+    const id = (name.split(/[/\\]/).pop() || "").replace(/\.(png|jpe?g|webp)$/i, "");
+    const row = designs.find((item) => item.id === id);
+    if (row) row.hasImage = true;
+  }
+  return Response.json({ ok: true, files, designs, media, scope: "desk" });
 }
 
 export async function POST(request: Request) {
@@ -78,14 +88,17 @@ export async function POST(request: Request) {
     };
     const dir = deskBatchDirectory();
     if (body.action === "clear") {
-      const removed = await clearDeskBatch(dir);
+      const removed = [...(await clearDeskBatch(dir)), ...(await clearDeskBatch(legacyPublicDeskDirectory()))];
       return Response.json({ ok: true, removed, scope: "desk" });
     }
     if (body.action === "delete") {
       const id = String(body.id || "");
       const allowed = new Set(prepareDailyBatch().map((row) => row.id));
       if (!allowed.has(id)) throw new Error("Unknown design");
-      const removed = await deleteDeskDesign(dir, id);
+      const removed = [
+        ...(await deleteDeskDesign(dir, id)),
+        ...(await deleteDeskDesign(legacyPublicDeskDirectory(), id)),
+      ];
       return Response.json({ ok: true, removed, scope: "desk" });
     }
     if (body.action === "prompt") {
