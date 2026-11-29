@@ -41,10 +41,14 @@ export function DailyBatch() {
   const [images, setImages] = useState<Record<string, boolean>>({});
   const [stickSaved, setStickSaved] = useState(true);
   const [saved, setSaved] = useState<string[]>([]);
+  const [deskCount, setDeskCount] = useState(0);
   const [stamp, setStamp] = useState(0);
-  const [busy, setBusy] = useState<"push" | "clear" | "submit" | "prompt" | "image" | "delete" | null>(null);
+  const [editDescription, setEditDescription] = useState("");
+  const [templateImage, setTemplateImage] = useState(false);
+  const [busy, setBusy] = useState<"push" | "clear" | "submit" | "prompt" | "image" | "delete" | "template" | "edit" | null>(null);
   const label = useMemo(() => dailyBatchLabel(), []);
   const template = soldPrintifyTemplate(templateId);
+  const templateKey = templateId || "own-blank";
 
   const lettering = useMemo<DailyLettering>(
     () => (mode === "none" ? { mode: "none" } : { mode: "words", phrases }),
@@ -69,9 +73,10 @@ export function DailyBatch() {
   }
 
   useEffect(() => {
-    void api<{ files: string[]; designs?: DeskDesign[] }>("/api/prints/daily")
+    void api<{ files: string[]; designs?: DeskDesign[]; media?: string[] }>("/api/prints/daily")
       .then((result) => {
         setSaved(result.files);
+        setDeskCount(result.media?.length ?? result.files.length);
         const prompts: Record<string, string> = {};
         const pics: Record<string, boolean> = {};
         for (const row of result.designs || []) {
@@ -83,6 +88,20 @@ export function DailyBatch() {
       })
       .catch(() => setSaved([]));
   }, []);
+
+  useEffect(() => {
+    let live = true;
+    void fetch(`/api/prints/daily/template-image?id=${encodeURIComponent(templateKey)}`)
+      .then((response) => {
+        if (live) setTemplateImage(response.ok);
+      })
+      .catch(() => {
+        if (live) setTemplateImage(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [templateKey, stamp]);
 
   function resetReview() {
     setReviews({});
@@ -114,8 +133,9 @@ export function DailyBatch() {
   }
 
   async function refreshDesk() {
-    const result = await api<{ files: string[]; designs?: DeskDesign[] }>("/api/prints/daily");
+    const result = await api<{ files: string[]; designs?: DeskDesign[]; media?: string[] }>("/api/prints/daily");
     setSaved(result.files);
+    setDeskCount(result.media?.length ?? result.files.length);
     const pics: Record<string, boolean> = {};
     const prompts: Record<string, string> = {};
     for (const row of result.designs || []) {
@@ -136,6 +156,7 @@ export function DailyBatch() {
         body: JSON.stringify({ action: "push", lettering, reviews: visibleReviews, templateId, prompts: promptMap() }),
       });
       setSaved(result.files);
+      await refreshDesk();
       toast.success(`Saved ${result.saved.length} clean design${result.saved.length === 1 ? "" : "s"} on this desk`);
     } catch (error) {
       toast.error((error as Error).message);
@@ -176,15 +197,52 @@ export function DailyBatch() {
         method: "POST",
         body: JSON.stringify({ action: "clear" }),
       });
-      setSaved([]);
-      setImages({});
-      setSavedPrompts({});
       setDrafts({});
+      await refreshDesk();
       toast.success(
         result.removed.length
           ? `Cleared ${result.removed.length} old desk design file${result.removed.length === 1 ? "" : "s"}`
           : "No old desk designs to clear",
       );
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onUploadTemplate(file: File) {
+    setBusy("template");
+    try {
+      const form = new FormData();
+      form.append("templateId", templateKey);
+      form.append("file", file);
+      const response = await fetch("/api/prints/daily/template-image", { method: "POST", body: form });
+      const json = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(json.error || "Request failed");
+      setTemplateImage(true);
+      setStamp(Date.now());
+      toast.success("Product image saved on this desk");
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onEditImage() {
+    setBusy("edit");
+    try {
+      const form = new FormData();
+      form.append("templateId", templateKey);
+      form.append("description", editDescription);
+      form.append("mode", mode);
+      const response = await fetch("/api/prints/daily/edit", { method: "POST", body: form });
+      const json = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(json.error || "Request failed");
+      setTemplateImage(true);
+      setStamp(Date.now());
+      toast.success("Edited the product image on this desk");
     } catch (error) {
       toast.error((error as Error).message);
     } finally {
@@ -250,6 +308,7 @@ export function DailyBatch() {
         return next;
       });
       setSaved((current) => current.filter((name) => name !== `${id}.json`));
+      await refreshDesk();
       toast.success("Deleted that design from this desk");
     } catch (error) {
       toast.error((error as Error).message);
@@ -267,9 +326,11 @@ export function DailyBatch() {
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
               {visible.length} designs
               {template ? ` apply onto ${template.name}` : " on blanks the shop already sells"}. No words stays off
-              until you turn Words on and pick a line. Edit a prompt or image on this desk, glance each print, then
-              mark the good ones clean. Push and Clear stay on this desk. Submit sends only clean designs to Printify
-              as new unpublished products. It does not publish the existing catalog. Etsy and Shopify stay as they are.
+              until you turn Words on and pick a line. Add a product image for the template, then edit that image
+              from a description. Glance each print and mark the good ones clean before Submit. Push and Clear stay
+              on this desk. Clear removes old desk copies and their images, including copies stored in a
+              subfolder. Catalog files stay. Submit sends only clean designs to Printify as new unpublished
+              products. It does not publish the existing catalog. Etsy and Shopify stay as they are.
             </p>
           </div>
           <div>
@@ -290,11 +351,62 @@ export function DailyBatch() {
                 </option>
               ))}
             </select>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-2.5 py-1 text-sm">
+                Add product image
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  disabled={Boolean(busy)}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void onUploadTemplate(file);
+                    event.target.value = "";
+                  }}
+                />
+              </Label>
+            </div>
             <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
               {template
-                ? `A blank already sold. All ${prepared.length} designs use ${template.name}. That product stays as it is.`
-                : "Pick a blank the shop already sells and the batch is applied onto it."}
+                ? `A blank already sold. All ${prepared.length} designs use ${template.name}. That product stays as it is. The product image is a desk copy.`
+                : "Pick a blank the shop already sells and the batch is applied onto it. Add a product image for this choice. It stays on this desk."}
             </p>
+            {templateImage ? (
+              <ProductArt
+                id={`template-product-${templateKey}-${stamp}`}
+                title={template ? `${template.name} product image` : "Product image"}
+                imageUrl={`/api/prints/daily/template-image?id=${encodeURIComponent(templateKey)}&v=${stamp}`}
+                kind="print"
+                fit="contain"
+                className="aspect-square max-w-sm rounded-lg"
+              />
+            ) : (
+              <p className="text-xs text-muted-foreground">No product image for this template yet.</p>
+            )}
+            <div className="space-y-2 rounded-lg border border-border p-3">
+              <p className="font-medium">AI edit image</p>
+              <p className="text-xs leading-5 text-muted-foreground">
+                Type a description and change it until it says what you want. Edit image uses that description on the
+                product image above. It stays on this desk. Glance and mark a design clean before Submit. No words
+                stays on until you turn Words on.
+              </p>
+              <Textarea
+                aria-label="Description for the image edit"
+                value={editDescription}
+                rows={3}
+                placeholder="Describe the edit. You can change this before editing the image."
+                onChange={(event) => setEditDescription(event.target.value)}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={Boolean(busy) || !editDescription.trim() || !templateImage}
+                onClick={() => void onEditImage()}
+              >
+                Edit image
+              </Button>
+            </div>
           </div>
           <div className="flex flex-wrap gap-2">
             {DAILY_THEMES.map((theme) => {
@@ -370,7 +482,7 @@ export function DailyBatch() {
               Clear old desk designs
             </Button>
             <p className="text-xs text-muted-foreground">
-              {withWords} with words · {visible.length - withWords} with no words · {saved.length} on this desk
+              {withWords} with words · {visible.length - withWords} with no words · {deskCount} on this desk
             </p>
           </div>
         </CardContent>

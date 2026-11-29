@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import { test } from "node:test";
 import { FERNORA_PRINTIFY_STARTERS } from "./printify-products.ts";
 import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
@@ -22,7 +22,9 @@ import {
   prepareDailyBatch,
   SOLD_PRINTIFY_TEMPLATES,
 } from "./daily-batch.ts";
-import { clearDeskBatch, deleteDeskDesign, resolveDeskBatchFile, saveDeskBatch } from "./daily-batch-desk.ts";
+import { imageEditPrompt } from "./image-edit.ts";
+import { clearDeskBatch, deleteDeskDesign, legacyPublicDeskDirectory, resolveDeskBatchFile, saveDeskBatch } from "./daily-batch-desk.ts";
+import { readTemplateImage, writeTemplateImage } from "./template-image.ts";
 import { isDeskOnlyPrintifyTitle, isRemovablePrintifyExtra } from "./printify-products.ts";
 
 const allLines = DAILY_THEMES.flatMap((theme) => DAILY_WORD_OPTIONS[theme].map((row) => row.line));
@@ -236,4 +238,60 @@ test("delete removes one desk design and leaves the catalog file", async () => {
   assert.equal(existsSync(path.join(catalog, "print-poster-fern-arc.png")), true);
   await assert.rejects(() => deleteDeskDesign(desk, "../public/catalog/print-poster-fern-arc"));
   assert.equal(existsSync(path.join(catalog, "print-poster-fern-arc.png")), true);
+});
+
+test("clear removes desk copies that are not top-level lowercase names and leaves the live catalog", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "fernora-clear-"));
+  const desk = path.join(root, "data", "daily-batch");
+  const legacy = legacyPublicDeskDirectory(root);
+  const catalog = path.join(root, "public", "catalog");
+  await mkdir(path.join(desk, "images"), { recursive: true });
+  await mkdir(path.join(desk, "catalog"), { recursive: true });
+  await mkdir(catalog, { recursive: true });
+  await mkdir(legacy, { recursive: true });
+  const id = prepareDailyBatch()[0].id;
+  await writeFile(path.join(desk, "images", `${id}.PNG`), "nested");
+  await writeFile(path.join(desk, "catalog", "catalog-tee-bloom.jpg"), "desk-copy");
+  await writeFile(path.join(desk, "notes.txt"), "keep");
+  await writeFile(path.join(catalog, "catalog-tee-bloom.jpg"), "live");
+  await writeFile(path.join(catalog, "print-tee-bloom.png"), "live-print");
+  await writeFile(path.join(legacy, `${id}.png`), "public-copy");
+  symlinkSync(path.join(catalog, "print-tee-bloom.png"), path.join(desk, "linked-print.png"));
+  symlinkSync(catalog, path.join(desk, "shop-catalog"));
+  await writeTemplateImage("live_tee_bloom", Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]), "png", root);
+  const removed = [...(await clearDeskBatch(desk)), ...(await clearDeskBatch(legacy))];
+  assert.equal(removed.includes(`images/${id}.PNG`), true);
+  assert.equal(removed.includes("catalog/catalog-tee-bloom.jpg"), true);
+  assert.equal(removed.includes("linked-print.png"), true);
+  assert.equal(removed.includes(`${id}.png`), true);
+  assert.equal(existsSync(path.join(desk, "notes.txt")), true);
+  assert.equal(existsSync(path.join(desk, "images", `${id}.PNG`)), false);
+  assert.equal(existsSync(path.join(desk, "catalog", "catalog-tee-bloom.jpg")), false);
+  assert.equal(existsSync(path.join(catalog, "catalog-tee-bloom.jpg")), true);
+  assert.equal(existsSync(path.join(catalog, "print-tee-bloom.png")), true);
+  assert.equal(existsSync(path.join(legacy, `${id}.png`)), false);
+  assert.equal((await readTemplateImage("live_tee_bloom", root))?.bytes.byteLength, 8);
+  await assert.rejects(() => clearDeskBatch(catalog), /live catalog/);
+  assert.equal(existsSync(path.join(catalog, "print-tee-bloom.png")), true);
+});
+
+test("image edit keeps the typed description and no words unless Words is on", () => {
+  assert.equal(imageEditPrompt("  Larger fern, more cream.  ", "words"), "Larger fern, more cream.");
+  assert.match(imageEditPrompt("Larger fern", "none"), /Larger fern/);
+  assert.match(imageEditPrompt("Larger fern", "none"), /No words, no letters, no numbers/);
+  assert.throws(() => imageEditPrompt("   ", "none"));
+  const edit = readFileSync(new URL("../app/api/prints/daily/edit/route.ts", import.meta.url), "utf8");
+  const upload = readFileSync(new URL("../app/api/prints/daily/template-image/route.ts", import.meta.url), "utf8");
+  const batch = readFileSync(new URL("../app/prints/daily-batch.tsx", import.meta.url), "utf8");
+  assert.match(batch, /Add product image/);
+  assert.match(batch, /AI edit image/);
+  assert.match(batch, /Edit image/);
+  assert.match(batch, /mode === "none"/);
+  assert.doesNotMatch(edit, /submitCleanDesigns/);
+  assert.doesNotMatch(edit, /publish\.json/);
+  assert.doesNotMatch(edit, /public\/catalog/);
+  assert.doesNotMatch(upload, /public\/catalog/);
+  assert.doesNotMatch(edit, /method:\s*"DELETE"/);
+  assert.match(edit, /imageEditPrompt/);
+  assert.match(edit, /=== "words" \? "words" : "none"/);
 });
