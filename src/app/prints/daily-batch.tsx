@@ -33,6 +33,31 @@ import {
 
 type DeskDesign = { id: string; prompt: string; hasImage: boolean };
 
+function deskMockupIds(media: string[], templateKey: string) {
+  const suffix = `-${templateKey}-mockup.png`;
+  const ids: Record<string, boolean> = {};
+  for (const name of media) {
+    const base = name.split(/[/\\]/).pop() || "";
+    if (!base.endsWith(suffix)) continue;
+    ids[base.slice(0, -suffix.length)] = true;
+  }
+  return ids;
+}
+
+/** A desk PNG counts even when that design has no JSON record yet. Mockup files do not. */
+function deskImageIds(result: { designs?: DeskDesign[]; media?: string[] }) {
+  const pics: Record<string, boolean> = {};
+  for (const row of result.designs || []) {
+    if (row.hasImage) pics[row.id] = true;
+  }
+  for (const name of result.media || []) {
+    const baseName = name.split(/[/\\]/).pop() || "";
+    if (!/\.(png|jpe?g|webp)$/i.test(baseName) || /-mockup\.png$/i.test(baseName)) continue;
+    pics[baseName.replace(/\.(png|jpe?g|webp)$/i, "")] = true;
+  }
+  return pics;
+}
+
 export function DailyBatch({ designTemplates }: { designTemplates: readonly DesignPrintifyTemplate[] }) {
   const [mode, setMode] = useState<DailyLettering["mode"]>("none");
   const [phrases, setPhrases] = useState<Partial<Record<DailyTheme, string>>>({});
@@ -48,11 +73,15 @@ export function DailyBatch({ designTemplates }: { designTemplates: readonly Desi
   const [stamp, setStamp] = useState(0);
   const [editDescription, setEditDescription] = useState("");
   const [templateImage, setTemplateImage] = useState(false);
-  const [busy, setBusy] = useState<"push" | "clear" | "submit" | "prompt" | "image" | "delete" | "template" | "edit" | null>(null);
+  const [media, setMedia] = useState<string[]>([]);
+  const [busy, setBusy] = useState<
+    "push" | "clear" | "submit" | "prompt" | "image" | "delete" | "template" | "edit" | "mockup" | null
+  >(null);
   const label = useMemo(() => dailyBatchLabel(), []);
   const template = designTemplates.find((row) => row.id === templateId) || null;
   const templateKey = templateId || "own-blank";
   const templateNotice = printifyTemplateNotice(template);
+  const mockups = useMemo(() => deskMockupIds(media, templateKey), [media, templateKey]);
 
   const lettering = useMemo<DailyLettering>(
     () => (mode === "none" ? { mode: "none" } : { mode: "words", phrases }),
@@ -80,15 +109,14 @@ export function DailyBatch({ designTemplates }: { designTemplates: readonly Desi
     void api<{ files: string[]; designs?: DeskDesign[]; media?: string[] }>("/api/prints/daily")
       .then((result) => {
         setSaved(result.files);
+        setMedia(result.media || []);
         setDeskCount(result.media?.length ?? result.files.length);
         const prompts: Record<string, string> = {};
-        const pics: Record<string, boolean> = {};
         for (const row of result.designs || []) {
           if (row.prompt) prompts[row.id] = row.prompt;
-          if (row.hasImage) pics[row.id] = true;
         }
         setSavedPrompts(prompts);
-        setImages(pics);
+        setImages(deskImageIds(result));
       })
       .catch(() => setSaved([]));
   }, []);
@@ -139,15 +167,14 @@ export function DailyBatch({ designTemplates }: { designTemplates: readonly Desi
   async function refreshDesk() {
     const result = await api<{ files: string[]; designs?: DeskDesign[]; media?: string[] }>("/api/prints/daily");
     setSaved(result.files);
+    setMedia(result.media || []);
     setDeskCount(result.media?.length ?? result.files.length);
-    const pics: Record<string, boolean> = {};
     const prompts: Record<string, string> = {};
     for (const row of result.designs || []) {
       if (row.prompt) prompts[row.id] = row.prompt;
-      if (row.hasImage) pics[row.id] = true;
     }
     setSavedPrompts(prompts);
-    setImages(pics);
+    setImages(deskImageIds(result));
   }
 
   async function onPush() {
@@ -227,6 +254,25 @@ export function DailyBatch({ designTemplates }: { designTemplates: readonly Desi
       setTemplateImage(true);
       setStamp(Date.now());
       toast.success("Product image saved on this desk");
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onMockup(id: string) {
+    setBusy("mockup");
+    try {
+      const result = await api<{ file: string; publish: boolean }>("/api/prints/daily/mockup", {
+        method: "POST",
+        body: JSON.stringify({ id, templateId: templateKey }),
+      });
+      if (result.publish !== false) throw new Error("Mockup stays on this desk");
+      setMedia((current) => (current.includes(result.file) ? current : [...current, result.file]));
+      setStamp(Date.now());
+      await refreshDesk();
+      toast.success("Product mockup saved on this desk");
     } catch (error) {
       toast.error((error as Error).message);
     } finally {
@@ -331,8 +377,9 @@ export function DailyBatch({ designTemplates }: { designTemplates: readonly Desi
               {visible.length} designs
               {template ? ` apply onto ${template.name}` : " on blanks the shop already sells"}. No words stays off
               until you turn Words on and pick a line. Add a product image for the template, then edit that image
-              from a description. Glance each print and mark the good ones clean before Submit. Push and Clear stay
-              on this desk. Clear removes old desk copies and their images, including copies stored in a
+              from a description. Make product mockup places one desk design on that product image and saves a
+              PNG on this desk. Glance each print and mark the good ones clean before Submit. Push, Clear, and
+              the mockup stay on this desk. Clear removes old desk copies and their images, including copies stored in a
               subfolder. Catalog files stay. Submit sends only clean designs to Printify as new unpublished
               products. It does not publish the existing catalog. Etsy and Shopify stay as they are.
             </p>
@@ -558,6 +605,19 @@ export function DailyBatch({ designTemplates }: { designTemplates: readonly Desi
                   ) : (
                     <p className="text-xs text-muted-foreground">No desk image yet. Replace or clean one before submitting.</p>
                   )}
+                  {mockups[design.id] ? (
+                    <div>
+                      <p className="mb-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">Product mockup</p>
+                      <ProductArt
+                        id={`${design.id}-mockup-${templateKey}-${stamp}`}
+                        title={`${design.title} product mockup`}
+                        imageUrl={`/api/prints/daily/mockup?id=${encodeURIComponent(design.id)}&templateId=${encodeURIComponent(templateKey)}&v=${stamp}`}
+                        kind="mockup"
+                        fit="contain"
+                        className="aspect-square w-full rounded-lg"
+                      />
+                    </div>
+                  ) : null}
                   <div>
                     <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
                       {design.themeLabel} · {design.blankName}
@@ -646,6 +706,14 @@ export function DailyBatch({ designTemplates }: { designTemplates: readonly Desi
                       onClick={() => void sendImage(design.id, "clean")}
                     >
                       Clean image
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={Boolean(busy) || !images[design.id] || !templateImage}
+                      onClick={() => void onMockup(design.id)}
+                    >
+                      Make product mockup
                     </Button>
                     <Button
                       type="button"
