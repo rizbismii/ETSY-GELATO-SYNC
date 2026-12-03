@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { prepareDailyBatch } from "./daily-batch.ts";
@@ -9,13 +9,16 @@ import {
   legacyPublicDeskDirectory,
   resolveDeskBatchName,
 } from "./daily-batch-desk.ts";
+import {
+  ADD_DESIGN_IMAGE_FIRST,
+  ADD_TEMPLATE_PRODUCT_IMAGE_FIRST,
+  catalogProductPhotoUrl,
+  isLocalCatalogProductPhoto,
+} from "./product-mockup-plan.ts";
 import { parseTemplateImageId, readTemplateImage } from "./template-image.ts";
 
 const MOCKUP_NAME = /^[a-z0-9]+(?:[-_][a-z0-9]+)*-mockup\.png$/;
 
-const MISSING_BOTH = "Add a desk design image and a product image before making a mockup";
-const MISSING_DESIGN = "Add a desk design image before making a mockup";
-const MISSING_BLANK = "Add a product image for this template before making a mockup";
 const UNREADABLE = "Could not read the desk design image or the product image";
 
 export type ProductMockupPlan = {
@@ -36,12 +39,9 @@ export async function planProductMockup(input: {
   const templateId = parseTemplateImageId(input.templateId);
   const root = input.root ?? process.cwd();
   const design = await findDeskDesignBytes(root, designId);
-  const blank = await readTemplateImage(templateId, root);
-  const hasDesign = Boolean(design?.byteLength);
-  const hasBlank = Boolean(blank?.bytes.byteLength);
-  if (!hasDesign && !hasBlank) throw new Error(MISSING_BOTH);
-  if (!hasDesign) throw new Error(MISSING_DESIGN);
-  if (!hasBlank) throw new Error(MISSING_BLANK);
+  const blank = await findTemplateProductBytes(root, designId, templateId);
+  if (!design?.byteLength) throw new Error(ADD_DESIGN_IMAGE_FIRST);
+  if (!blank?.byteLength) throw new Error(ADD_TEMPLATE_PRODUCT_IMAGE_FIRST);
   return {
     designId,
     templateId,
@@ -64,9 +64,10 @@ export async function runProductMockup(input: {
   if (plan.publish !== false || plan.scope !== "desk") throw new Error("Mockup stays on this desk");
   const root = input.root ?? process.cwd();
   const design = await findDeskDesignBytes(root, plan.designId);
-  const blank = await readTemplateImage(plan.templateId, root);
-  if (!design?.byteLength || !blank?.bytes.byteLength) throw new Error(MISSING_BOTH);
-  const png = await compositeProductMockup(blank.bytes, design);
+  const blank = await findTemplateProductBytes(root, plan.designId, plan.templateId);
+  if (!design?.byteLength) throw new Error(ADD_DESIGN_IMAGE_FIRST);
+  if (!blank?.byteLength) throw new Error(ADD_TEMPLATE_PRODUCT_IMAGE_FIRST);
+  const png = await compositeProductMockup(blank, design);
   await writeProductMockup(deskBatchDirectory(root), plan.fileName, png);
   return plan;
 }
@@ -116,6 +117,28 @@ function knownDesignId(value: string) {
   const allowed = new Set(prepareDailyBatch().map((row) => row.id));
   if (!allowed.has(designId)) throw new Error("Unknown design");
   return designId;
+}
+
+/** Desk upload wins. Otherwise read the template's catalog product photo. Never writes that photo. */
+async function findTemplateProductBytes(root: string, designId: string, templateId: string) {
+  const desk = await readTemplateImage(templateId, root);
+  if (desk?.bytes.byteLength) return desk.bytes;
+  return readCatalogProductPhoto(root, catalogProductPhotoUrl(designId, templateId));
+}
+
+async function readCatalogProductPhoto(root: string, mockupUrl: string) {
+  if (!isLocalCatalogProductPhoto(mockupUrl)) return null;
+  const name = path.basename(mockupUrl);
+  const dir = path.resolve(path.join(root, "public", "catalog"));
+  const target = path.resolve(dir, name);
+  if (path.dirname(target) !== dir) return null;
+  try {
+    const bytes = await readFile(target);
+    return bytes.byteLength ? bytes : null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
 }
 
 async function findDeskDesignBytes(root: string, designId: string) {

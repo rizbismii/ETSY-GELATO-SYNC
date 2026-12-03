@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import { test } from "node:test";
 import { FERNORA_PRINTIFY_STARTERS } from "./printify-products.ts";
-import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
+import { lutimes, mkdir, mkdtemp, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -23,7 +23,14 @@ import {
   SOLD_PRINTIFY_TEMPLATES,
 } from "./daily-batch.ts";
 import { imageEditPrompt } from "./image-edit.ts";
-import { clearDeskBatch, deleteDeskDesign, legacyPublicDeskDirectory, resolveDeskBatchFile, saveDeskBatch } from "./daily-batch-desk.ts";
+import {
+  clearDeskBatch,
+  clearOldDeskDesigns,
+  deleteDeskDesign,
+  legacyPublicDeskDirectory,
+  resolveDeskBatchFile,
+  saveDeskBatch,
+} from "./daily-batch-desk.ts";
 import { readTemplateImage, writeTemplateImage } from "./template-image.ts";
 import { isDeskOnlyPrintifyTitle, isRemovablePrintifyExtra } from "./printify-products.ts";
 
@@ -161,8 +168,14 @@ test("the batch stays on the prints page and does not delete shop products", () 
   assert.match(batch, /\/api\/prints\/daily/);
   assert.match(batch, /Submit \{clean.length\} clean to Printify/);
   assert.match(route, /action === "clear"/);
+  assert.match(route, /clearOldDeskDesigns\(dir\)/);
+  assert.match(route, /clearOldDeskDesigns\(legacyPublicDeskDirectory\(\)\)/);
+  const getHandler = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));
+  assert.doesNotMatch(getHandler, /clearOldDeskDesigns|clearDeskBatch/);
   assert.match(route, /action === "push"/);
   assert.match(route, /action === "delete"/);
+  assert.match(batch, /Clear old desk designs/);
+  assert.match(batch, /Delete from desk/);
   assert.match(dailyBatchLabel(new Date("2026-11-28T04:00:00Z")), /2026/);
   const submit = readFileSync(new URL("../app/api/prints/submit/route.ts", import.meta.url), "utf8");
   const submitLib = readFileSync(new URL("./desk-submit.ts", import.meta.url), "utf8");
@@ -276,6 +289,50 @@ test("clear removes desk copies that are not top-level lowercase names and leave
   assert.equal((await readTemplateImage("live_tee_bloom", root))?.bytes.byteLength, 8);
   await assert.rejects(() => clearDeskBatch(catalog), /live catalog/);
   assert.equal(existsSync(path.join(catalog, "print-tee-bloom.png")), true);
+});
+
+test("clear old desk designs keeps today's batch and leaves catalog and template files", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "fernora-old-"));
+  const desk = path.join(root, "data", "daily-batch");
+  const legacy = legacyPublicDeskDirectory(root);
+  const catalog = path.join(root, "public", "catalog");
+  const templates = path.join(root, "data", "desk-templates");
+  await mkdir(catalog, { recursive: true });
+  await mkdir(templates, { recursive: true });
+  await mkdir(legacy, { recursive: true });
+  const rows = prepareDailyBatch().slice(0, 2);
+  await saveDeskBatch(desk, [rows[0]]);
+  await writeFile(path.join(desk, `${rows[0].id}.png`), "today-img");
+  const oldId = rows[1].id;
+  const yesterday = new Date(Date.now() - 48 * 60 * 60 * 1000);
+  await writeFile(
+    path.join(desk, `${oldId}.json`),
+    `${JSON.stringify({ id: oldId, prompt: "old", savedAt: yesterday.toISOString() })}\n`,
+  );
+  await writeFile(path.join(desk, `${oldId}.png`), "old-img");
+  await writeFile(path.join(legacy, `${oldId}.png`), "old-public");
+  await utimes(path.join(desk, `${oldId}.json`), yesterday, yesterday);
+  await utimes(path.join(desk, `${oldId}.png`), yesterday, yesterday);
+  await utimes(path.join(legacy, `${oldId}.png`), yesterday, yesterday);
+  await writeFile(path.join(catalog, "catalog-tee-bloom.jpg"), "live");
+  await utimes(path.join(catalog, "catalog-tee-bloom.jpg"), yesterday, yesterday);
+  await writeFile(path.join(templates, "desk-old.json"), '{"updatedAt":"2020-01-01T00:00:00.000Z"}');
+  await utimes(path.join(templates, "desk-old.json"), yesterday, yesterday);
+  symlinkSync(path.join(catalog, "catalog-tee-bloom.jpg"), path.join(desk, "linked-old.png"));
+  await lutimes(path.join(desk, "linked-old.png"), yesterday, yesterday);
+
+  const removed = [...(await clearOldDeskDesigns(desk)), ...(await clearOldDeskDesigns(legacy))];
+  assert.equal(removed.includes(`${oldId}.json`), true);
+  assert.equal(removed.includes(`${oldId}.png`), true);
+  assert.equal(removed.includes("linked-old.png"), true);
+  assert.equal(existsSync(path.join(desk, `${rows[0].id}.json`)), true);
+  assert.equal(existsSync(path.join(desk, `${rows[0].id}.png`)), true);
+  assert.equal(existsSync(path.join(legacy, `${oldId}.png`)), false);
+  assert.equal(existsSync(path.join(catalog, "catalog-tee-bloom.jpg")), true);
+  assert.equal(readFileSync(path.join(catalog, "catalog-tee-bloom.jpg"), "utf8"), "live");
+  assert.equal(readFileSync(path.join(templates, "desk-old.json"), "utf8"), '{"updatedAt":"2020-01-01T00:00:00.000Z"}');
+  await assert.rejects(() => clearOldDeskDesigns(catalog), /live catalog/);
+  assert.equal(existsSync(path.join(catalog, "catalog-tee-bloom.jpg")), true);
 });
 
 test("image edit keeps the typed description and no words unless Words is on", () => {

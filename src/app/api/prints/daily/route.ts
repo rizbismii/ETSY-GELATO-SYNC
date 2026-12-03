@@ -10,7 +10,7 @@ import {
 import { withCodedDesignTemplates } from "@/lib/design-templates";
 import { loadPrintifyDesignTemplates } from "@/lib/design-templates-load";
 import {
-  clearDeskBatch,
+  clearOldDeskDesigns,
   deleteDeskDesign,
   deskBatchDirectory,
   legacyPublicDeskDirectory,
@@ -86,7 +86,10 @@ export async function POST(request: Request) {
     };
     const dir = deskBatchDirectory();
     if (body.action === "clear") {
-      const removed = [...(await clearDeskBatch(dir)), ...(await clearDeskBatch(legacyPublicDeskDirectory()))];
+      const removed = [
+        ...(await clearOldDeskDesigns(dir)),
+        ...(await clearOldDeskDesigns(legacyPublicDeskDirectory())),
+      ];
       return Response.json({ ok: true, removed, scope: "desk" });
     }
     if (body.action === "delete") {

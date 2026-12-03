@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ProductArt } from "@/components/product-art";
 import { api } from "@/lib/api";
+import { isLocalCatalogProductPhoto, productMockupHoldReason } from "@/lib/product-mockup-plan";
 import {
   DAILY_THEMES,
   DAILY_THEME_META,
@@ -58,6 +59,33 @@ function deskImageIds(result: { designs?: DeskDesign[]; media?: string[] }) {
   return pics;
 }
 
+function DeskFileButton({
+  label,
+  disabled,
+  onFile,
+}: {
+  label: string;
+  disabled?: boolean;
+  onFile: (file: File) => void;
+}) {
+  return (
+    <Label className="inline-flex h-6 cursor-pointer items-center rounded-md border border-border bg-background px-2 text-xs font-medium hover:bg-muted">
+      {label}
+      <input
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        disabled={disabled}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) onFile(file);
+          event.target.value = "";
+        }}
+      />
+    </Label>
+  );
+}
+
 export function DailyBatch({ designTemplates }: { designTemplates: readonly DesignPrintifyTemplate[] }) {
   const [mode, setMode] = useState<DailyLettering["mode"]>("none");
   const [phrases, setPhrases] = useState<Partial<Record<DailyTheme, string>>>({});
@@ -72,6 +100,8 @@ export function DailyBatch({ designTemplates }: { designTemplates: readonly Desi
   const [deskCount, setDeskCount] = useState(0);
   const [stamp, setStamp] = useState(0);
   const [editDescription, setEditDescription] = useState("");
+  const [editOpen, setEditOpen] = useState(false);
+  const [promptId, setPromptId] = useState<string | null>(null);
   const [templateImage, setTemplateImage] = useState(false);
   const [media, setMedia] = useState<string[]>([]);
   const [busy, setBusy] = useState<
@@ -123,6 +153,7 @@ export function DailyBatch({ designTemplates }: { designTemplates: readonly Desi
 
   useEffect(() => {
     let live = true;
+    setTemplateImage(false);
     void fetch(`/api/prints/daily/template-image?id=${encodeURIComponent(templateKey)}`)
       .then((response) => {
         if (live) setTemplateImage(response.ok);
@@ -232,8 +263,8 @@ export function DailyBatch({ designTemplates }: { designTemplates: readonly Desi
       await refreshDesk();
       toast.success(
         result.removed.length
-          ? `Cleared ${result.removed.length} old desk design file${result.removed.length === 1 ? "" : "s"}`
-          : "No old desk designs to clear",
+          ? `Cleared ${result.removed.length} old desk design file${result.removed.length === 1 ? "" : "s"}. Today's batch stays.`
+          : "No old desk designs to clear. Today's batch stays.",
       );
     } catch (error) {
       toast.error((error as Error).message);
@@ -368,23 +399,94 @@ export function DailyBatch({ designTemplates }: { designTemplates: readonly Desi
   }
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardContent className="space-y-4 p-4">
-          <div>
-            <p className="font-medium">Daily batch · {label}</p>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              {visible.length} designs
-              {template ? ` apply onto ${template.name}` : " on blanks the shop already sells"}. No words stays off
-              until you turn Words on and pick a line. Add a product image for the template, then edit that image
-              from a description. Make product mockup places one desk design on that product image and saves a
-              PNG on this desk. Glance each print and mark the good ones clean before Submit. Push, Clear, and
-              the mockup stay on this desk. Clear removes old desk copies and their images, including copies stored in a
-              subfolder. Catalog files stay. Submit sends only clean designs to Printify as new unpublished
-              products. It does not publish the existing catalog. Etsy and Shopify stay as they are.
-            </p>
-          </div>
-          <div>
+    <div id="daily-batch" className="space-y-3">
+      <div className="sticky top-[53px] z-30 space-y-1.5 border-b border-border/80 bg-background/95 py-2 backdrop-blur md:top-0 md:rounded-lg md:border md:px-3">
+        <p className="text-sm font-medium">Daily batch · {label}</p>
+        <div className="flex flex-wrap gap-1.5">
+          {DAILY_THEMES.map((theme) => {
+            const on = themes.includes(theme);
+            return (
+              <Button
+                key={theme}
+                type="button"
+                size="sm"
+                variant={on ? "default" : "outline"}
+                aria-pressed={on}
+                onClick={() => toggleTheme(theme)}
+              >
+                {DAILY_THEME_META[theme].label}
+              </Button>
+            );
+          })}
+          <Button
+            type="button"
+            size="sm"
+            variant={mode === "none" ? "default" : "outline"}
+            aria-pressed={mode === "none"}
+            onClick={() => setLetteringMode("none")}
+          >
+            No words
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={mode === "words" ? "default" : "outline"}
+            aria-pressed={mode === "words"}
+            onClick={() => setLetteringMode("words")}
+          >
+            Words
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button type="button" size="sm" onClick={() => void onPush()} disabled={Boolean(busy) || clean.length === 0}>
+            Push {clean.length} clean
+          </Button>
+          <Button type="button" size="sm" onClick={() => void onSubmit()} disabled={Boolean(busy) || clean.length === 0}>
+            Submit {clean.length} clean to Printify
+          </Button>
+          <Button type="button" size="sm" variant="destructive" onClick={() => void onClear()} disabled={Boolean(busy)}>
+            Clear old desk designs
+          </Button>
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {visible.length} designs · {withWords} with words · {visible.length - withWords} with no words · {deskCount} on
+        this desk. Today&apos;s batch stays. Catalog, Printify, Etsy, and Shopify stay.
+      </p>
+
+      {mode === "words" ? (
+        <div className="space-y-2 rounded-lg border border-border bg-card p-3">
+          {DAILY_THEMES.filter((theme) => themes.includes(theme)).map((theme) => (
+            <div key={theme}>
+              <p className="text-sm font-medium">{DAILY_THEME_META[theme].label}</p>
+              <p className="text-[11px] text-muted-foreground">{DAILY_THEME_META[theme].note}</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {DAILY_WORD_OPTIONS[theme].map((option) => {
+                  const selected = phrases[theme] === option.line;
+                  return (
+                    <Button
+                      key={option.id}
+                      type="button"
+                      size="sm"
+                      variant={selected ? "default" : "outline"}
+                      aria-pressed={selected}
+                      onClick={() => pickLine(theme, option.line)}
+                    >
+                      {option.line}
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">Seasonal lettering stays off.</p>
+      )}
+
+      <div className="space-y-2 rounded-lg border border-border bg-card p-3">
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="w-full sm:min-w-0 sm:flex-1">
             <Label htmlFor="printify-template">Printify product template</Label>
             <select
               id="printify-template"
@@ -393,7 +495,7 @@ export function DailyBatch({ designTemplates }: { designTemplates: readonly Desi
                 setTemplateId(event.target.value);
                 resetReview();
               }}
-              className="mt-1 h-9 w-full max-w-md rounded-md border border-border bg-background px-2 text-sm"
+              className="mt-1 h-8 w-full max-w-md rounded-md border border-border bg-background px-2 text-sm"
             >
               <option value="">Each design on its own blank</option>
               {designTemplates.map((row) => (
@@ -402,338 +504,233 @@ export function DailyBatch({ designTemplates }: { designTemplates: readonly Desi
                 </option>
               ))}
             </select>
-            <p role="status" className="mt-2 text-sm" data-printify-template-notice>
-              {templateNotice}
-            </p>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">{CODED_BLANK_LIMIT_NOTE}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-2.5 py-1 text-sm">
-                Add product image
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  className="hidden"
-                  disabled={Boolean(busy)}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file) void onUploadTemplate(file);
-                    event.target.value = "";
-                  }}
-                />
-              </Label>
-            </div>
-            <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
-              {template
-                ? `All ${prepared.length} designs use ${template.name}. That product stays as it is. The product image is a desk copy.`
-                : "Each design keeps its own blank until you pick one. Add a product image for this choice. It stays on this desk."}
-            </p>
-            {templateImage ? (
-              <ProductArt
-                id={`template-product-${templateKey}-${stamp}`}
-                title={template ? `${template.name} product image` : "Product image"}
-                imageUrl={`/api/prints/daily/template-image?id=${encodeURIComponent(templateKey)}&v=${stamp}`}
-                kind="print"
-                fit="contain"
-                className="aspect-square max-w-sm rounded-lg"
-              />
-            ) : (
-              <p className="text-xs text-muted-foreground">No product image for this template yet.</p>
-            )}
-            <div className="space-y-2 rounded-lg border border-border p-3">
-              <p className="font-medium">AI edit image</p>
-              <p className="text-xs leading-5 text-muted-foreground">
-                Type a description and change it until it says what you want. Edit image uses that description on the
-                product image above. It stays on this desk. Glance and mark a design clean before Submit. No words
-                stays on until you turn Words on.
-              </p>
-              <Textarea
-                aria-label="Description for the image edit"
-                value={editDescription}
-                rows={3}
-                placeholder="Describe the edit. You can change this before editing the image."
-                onChange={(event) => setEditDescription(event.target.value)}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                disabled={Boolean(busy) || !editDescription.trim() || !templateImage}
-                onClick={() => void onEditImage()}
-              >
-                Edit image
-              </Button>
-            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {DAILY_THEMES.map((theme) => {
-              const on = themes.includes(theme);
-              return (
-                <Button
-                  key={theme}
-                  type="button"
-                  variant={on ? "default" : "outline"}
-                  aria-pressed={on}
-                  onClick={() => toggleTheme(theme)}
-                >
-                  {DAILY_THEME_META[theme].label}
-                </Button>
-              );
-            })}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant={mode === "none" ? "default" : "outline"}
-              aria-pressed={mode === "none"}
-              onClick={() => setLetteringMode("none")}
-            >
-              No words
-            </Button>
-            <Button
-              type="button"
-              variant={mode === "words" ? "default" : "outline"}
-              aria-pressed={mode === "words"}
-              onClick={() => setLetteringMode("words")}
-            >
-              Words
-            </Button>
-          </div>
-          {mode === "words" ? (
-            <div className="space-y-3">
-              {DAILY_THEMES.filter((theme) => themes.includes(theme)).map((theme) => (
-                <div key={theme}>
-                  <p className="text-sm font-medium">{DAILY_THEME_META[theme].label}</p>
-                  <p className="text-[11px] text-muted-foreground">{DAILY_THEME_META[theme].note}</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {DAILY_WORD_OPTIONS[theme].map((option) => {
-                      const selected = phrases[theme] === option.line;
-                      return (
-                        <Button
-                          key={option.id}
-                          type="button"
-                          size="sm"
-                          variant={selected ? "default" : "outline"}
-                          aria-pressed={selected}
-                          onClick={() => pickLine(theme, option.line)}
-                        >
-                          {option.line}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
+          <DeskFileButton label="Add product image" disabled={Boolean(busy)} onFile={(file) => void onUploadTemplate(file)} />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-expanded={editOpen}
+            onClick={() => setEditOpen((open) => !open)}
+          >
+            AI edit image
+            <ChevronDown className={`size-3 transition-transform ${editOpen ? "rotate-180" : ""}`} />
+          </Button>
+        </div>
+        <p role="status" className="text-sm" data-printify-template-notice>
+          {templateNotice}
+        </p>
+        <p className="text-[11px] leading-5 text-muted-foreground">{CODED_BLANK_LIMIT_NOTE}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          {templateImage ? (
+            <ProductArt
+              id={`template-product-${templateKey}-${stamp}`}
+              title={template ? `${template.name} product image` : "Product image"}
+              imageUrl={`/api/prints/daily/template-image?id=${encodeURIComponent(templateKey)}&v=${stamp}`}
+              kind="print"
+              fit="contain"
+              className="size-16 rounded-md"
+            />
           ) : (
-            <p className="text-xs text-muted-foreground">Seasonal lettering stays off.</p>
+            <p className="max-w-md text-xs text-muted-foreground">
+              {template
+                ? `All ${prepared.length} designs use ${template.name}. A catalog product photo still works for Make product mockup. Add a product image to keep a desk copy.`
+                : "Each design keeps its catalog product photo until you add one. That copy stays on this desk."}
+            </p>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" onClick={() => void onPush()} disabled={Boolean(busy) || clean.length === 0}>
-              Push {clean.length} clean
-            </Button>
-            <Button type="button" onClick={() => void onSubmit()} disabled={Boolean(busy) || clean.length === 0}>
-              Submit {clean.length} clean to Printify
-            </Button>
-            <Button type="button" variant="outline" onClick={() => void onClear()} disabled={Boolean(busy)}>
-              Clear old desk designs
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              {withWords} with words · {visible.length - withWords} with no words · {deskCount} on this desk
-            </p>
+          <div className="flex items-center gap-2">
+            <ProductArt
+              id="daily-collar"
+              title="Fernora brand logo collar print"
+              imageUrl={FERNORA_COLLAR_PRINT.file}
+              kind="print"
+              fit="contain"
+              className="size-12 rounded-md bg-white"
+            />
+            <div>
+              <p className="text-xs font-medium">Collar print · Fernora brand logo</p>
+              <p className="text-[11px] text-muted-foreground">
+                Heavy cotton tees use this {FERNORA_COLLAR_PRINT.width}×{FERNORA_COLLAR_PRINT.height} wordmark.
+              </p>
+              <a className="text-xs underline" href={FERNORA_COLLAR_PRINT.file} download={FERNORA_COLLAR_PRINT.fileName}>
+                Download collar print
+              </a>
+            </div>
           </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="space-y-4 p-4">
-          <div>
-            <p className="font-medium">Collar print · Fernora brand logo</p>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              Every heavy cotton tee in this batch uses this collar print. It is the live neck file,{" "}
-              {FERNORA_COLLAR_PRINT.width}×{FERNORA_COLLAR_PRINT.height}, the Fernora wordmark.
+        </div>
+        {editOpen ? (
+          <div className="space-y-2">
+            <p className="text-xs leading-5 text-muted-foreground">
+              Edit image uses this description on the desk product image. It stays on this desk. No words stays on until
+              you turn Words on.
             </p>
+            {templateImage ? null : <p className="text-xs text-foreground">Add a product image first</p>}
+            <Textarea
+              aria-label="Description for the image edit"
+              value={editDescription}
+              rows={2}
+              placeholder="Describe the edit. You can change this before editing the image."
+              onChange={(event) => setEditDescription(event.target.value)}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={Boolean(busy) || !editDescription.trim() || !templateImage}
+              onClick={() => void onEditImage()}
+            >
+              Edit image
+            </Button>
           </div>
-          <a className="text-sm underline" href={FERNORA_COLLAR_PRINT.file} download={FERNORA_COLLAR_PRINT.fileName}>
-            Download collar print
-          </a>
-          <ProductArt
-            id="daily-collar"
-            title="Fernora brand logo collar print"
-            imageUrl={FERNORA_COLLAR_PRINT.file}
-            kind="print"
-            fit="contain"
-            className="aspect-square max-w-sm rounded-lg bg-white"
-          />
-        </CardContent>
-      </Card>
+        ) : null}
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer text-foreground">How this batch works</summary>
+          <p className="mt-1 leading-5">
+            {visible.length} designs
+            {template ? ` apply onto ${template.name}` : " on blanks the shop already sells"}. No words stays off until
+            you turn Words on and pick a line. Make product mockup places one desk design on the template product image
+            and saves a PNG on this desk. Glance each print and mark the good ones clean before Submit. Push, Clear, and
+            the mockup stay on this desk. Clear removes old desk copies and their images, including copies stored in a
+            subfolder. Today&apos;s batch stays. Catalog files stay. Submit sends only clean designs to Printify as new
+            unpublished products. It does not publish the existing catalog. Etsy and Shopify stay as they are.
+          </p>
+        </details>
+      </div>
 
       {visible.length === 0 ? (
         <p className="text-sm text-muted-foreground">Turn on Christmas, New Year, summer, or nature.</p>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 min-[520px]:grid-cols-2 lg:grid-cols-3">
           {visible.map((design) => {
             const mark = reviews[design.id] || { glanced: false, clean: false };
             const prompt = promptText(design.id, design.prompt);
             const onDesk = saved.includes(`${design.id}.json`) || Boolean(images[design.id]);
+            const editing = promptId === design.id;
+            const hasDesignImage = Boolean(images[design.id]);
+            const hold = productMockupHoldReason({
+              hasDesignImage,
+              hasTemplateProductImage: templateImage || isLocalCatalogProductPhoto(design.mockup),
+            });
+            const mockupUrl = mockups[design.id]
+              ? `/api/prints/daily/mockup?id=${encodeURIComponent(design.id)}&templateId=${encodeURIComponent(templateKey)}&v=${stamp}`
+              : "";
+            const deskUrl = hasDesignImage
+              ? `/api/prints/daily/image?id=${encodeURIComponent(design.id)}&v=${stamp}`
+              : "";
+            const primaryUrl = mockupUrl || deskUrl || design.mockup;
+            const primaryKind = deskUrl && !mockupUrl ? "print" : "mockup";
+            const primaryLabel = mockupUrl ? "Product mockup" : deskUrl ? "Desk image" : "Catalog product photo";
             return (
-              <Card key={design.id}>
-                <CardContent className="space-y-3 p-4">
-                  <div>
-                    <p className="mb-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">
-                      Shop blank · {design.product}
-                    </p>
-                    <ProductArt
-                      id={`${design.id}-blank`}
-                      title={`${design.blankName} blank`}
-                      imageUrl={design.mockup}
-                      kind="mockup"
-                      fit="contain"
-                      className="aspect-[4/3] w-full rounded-lg"
-                    />
-                  </div>
-                  {images[design.id] ? (
-                    <div>
-                      <p className="mb-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">Desk image</p>
-                      <ProductArt
-                        id={`${design.id}-desk-${stamp}`}
-                        title={`${design.title} desk image`}
-                        imageUrl={`/api/prints/daily/image?id=${encodeURIComponent(design.id)}&v=${stamp}`}
-                        kind="print"
-                        fit="contain"
-                        className="aspect-square w-full rounded-lg"
-                      />
-                    </div>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">No desk image yet. Replace or clean one before submitting.</p>
-                  )}
-                  {mockups[design.id] ? (
-                    <div>
-                      <p className="mb-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">Product mockup</p>
-                      <ProductArt
-                        id={`${design.id}-mockup-${templateKey}-${stamp}`}
-                        title={`${design.title} product mockup`}
-                        imageUrl={`/api/prints/daily/mockup?id=${encodeURIComponent(design.id)}&templateId=${encodeURIComponent(templateKey)}&v=${stamp}`}
-                        kind="mockup"
-                        fit="contain"
-                        className="aspect-square w-full rounded-lg"
-                      />
-                    </div>
-                  ) : null}
-                  <div>
-                    <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
-                      {design.themeLabel} · {design.blankName}
-                    </p>
-                    <p className="font-medium">{design.title}</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {design.placement} · {design.size}
-                      {design.lettering ? ` · Line: ${design.phrase}` : " · No seasonal lettering"}
-                    </p>
-                  </div>
-                  <Textarea
-                    aria-label={`Prompt for ${design.title}`}
-                    value={prompt}
-                    rows={4}
-                    onChange={(event) => setDrafts((current) => ({ ...current, [design.id]: event.target.value }))}
+              <Card key={design.id} size="sm" className="overflow-visible gap-0 py-0">
+                <div className="relative">
+                  <ProductArt
+                    id={`${design.id}-primary-${templateKey}-${stamp}`}
+                    title={
+                      mockupUrl
+                        ? `${design.title} product mockup`
+                        : deskUrl
+                          ? `${design.title} desk image`
+                          : `${design.blankName} blank`
+                    }
+                    imageUrl={primaryUrl}
+                    kind={primaryKind}
+                    fit="contain"
+                    className="aspect-[4/3] w-full rounded-none"
                   />
+                  <p className="absolute top-1.5 right-1.5 rounded bg-background/90 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    {primaryLabel}
+                  </p>
                   {design.collar ? (
-                    <div className="flex items-center gap-3">
-                      <ProductArt
-                        id={`${design.id}-collar`}
-                        title="Fernora collar print"
-                        imageUrl={design.collar.file}
-                        kind="print"
-                        fit="contain"
-                        className="size-16 rounded-md bg-white"
-                      />
-                      <p className="text-xs leading-5 text-muted-foreground">
-                        Collar print · {design.collar.label} · {design.collar.width}×{design.collar.height}
+                    <ProductArt
+                      id={`${design.id}-collar`}
+                      title="Fernora collar print"
+                      imageUrl={design.collar.file}
+                      kind="print"
+                      fit="contain"
+                      className="absolute bottom-1.5 left-1.5 size-8 rounded-md bg-white ring-1 ring-border"
+                    />
+                  ) : null}
+                </div>
+                <CardContent className="space-y-2 p-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{design.title}</p>
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {design.themeLabel} · {design.blankName} · {design.product}
+                      </p>
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {design.placement} · {design.size}
+                        {design.lettering ? ` · ${design.phrase}` : " · No seasonal lettering"}
+                        {design.collar ? ` · Collar ${design.collar.label}` : ""}
                       </p>
                     </div>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant={editing ? "secondary" : "outline"}
+                      aria-expanded={editing}
+                      onClick={() => setPromptId(editing ? null : design.id)}
+                    >
+                      Edit prompt
+                    </Button>
+                  </div>
+                  {hold ? (
+                    <p className="text-xs text-foreground" data-mockup-reason={hold}>
+                      {hold}
+                    </p>
                   ) : null}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={Boolean(busy)}
-                      onClick={() => void onSavePrompt(design.id, prompt)}
-                    >
-                      Save prompt
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        void navigator.clipboard.writeText(prompt).then(
-                          () => toast.success("Prompt copied"),
-                          () => toast.error("Could not copy the prompt"),
-                        );
-                      }}
-                    >
-                      <Copy className="size-4" />
-                      Copy prompt
-                    </Button>
-                    <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-2.5 py-1 text-sm">
-                      Replace image
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        className="hidden"
-                        disabled={Boolean(busy)}
-                        onChange={(event) => {
-                          const file = event.target.files?.[0];
-                          if (file) void sendImage(design.id, "replace", file);
-                          event.target.value = "";
-                        }}
+                  {!hasDesignImage && !mockupUrl ? (
+                    <p className="text-[11px] text-muted-foreground">No desk image yet. Replace or clean one before submitting.</p>
+                  ) : null}
+                  {editing ? (
+                    <div className="space-y-1.5">
+                      <Textarea
+                        aria-label={`Prompt for ${design.title}`}
+                        value={prompt}
+                        rows={3}
+                        onChange={(event) => setDrafts((current) => ({ ...current, [design.id]: event.target.value }))}
                       />
-                    </Label>
-                    <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-2.5 py-1 text-sm">
-                      Replace and clean
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        className="hidden"
-                        disabled={Boolean(busy)}
-                        onChange={(event) => {
-                          const file = event.target.files?.[0];
-                          if (file) void sendImage(design.id, "clean", file);
-                          event.target.value = "";
-                        }}
-                      />
-                    </Label>
+                      <div className="flex flex-wrap gap-1">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          disabled={Boolean(busy)}
+                          onClick={() => void onSavePrompt(design.id, prompt)}
+                        >
+                          Save prompt
+                        </Button>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(prompt).then(
+                              () => toast.success("Prompt copied"),
+                              () => toast.error("Could not copy the prompt"),
+                            );
+                          }}
+                        >
+                          <Copy className="size-3" />
+                          Copy prompt
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-1">
                     <Button
                       type="button"
-                      variant="outline"
-                      disabled={Boolean(busy) || !images[design.id]}
-                      onClick={() => void sendImage(design.id, "clean")}
-                    >
-                      Clean image
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={Boolean(busy) || !images[design.id] || !templateImage}
-                      onClick={() => void onMockup(design.id)}
-                    >
-                      Make product mockup
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={Boolean(busy) || !onDesk}
-                      onClick={() => void onDelete(design.id, design.title)}
-                    >
-                      Delete from desk
-                    </Button>
-                    <Button
-                      type="button"
+                      size="xs"
                       variant={mark.glanced ? "secondary" : "outline"}
                       aria-pressed={mark.glanced}
                       onClick={() => setReviews((current) => markGlanced(current, design.id, !mark.glanced))}
                     >
-                      {mark.glanced ? <Check className="size-4" /> : null}
+                      {mark.glanced ? <Check className="size-3" /> : null}
                       {mark.glanced ? "Glanced" : "Glance"}
                     </Button>
                     <Button
                       type="button"
+                      size="xs"
                       variant={mark.clean ? "default" : "outline"}
                       aria-pressed={mark.clean}
                       disabled={!mark.glanced}
@@ -741,7 +738,50 @@ export function DailyBatch({ designTemplates }: { designTemplates: readonly Desi
                     >
                       {mark.clean ? "Clean" : "Mark clean"}
                     </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      disabled={Boolean(busy) || hold !== null}
+                      title={hold || "Make product mockup"}
+                      onClick={() => void onMockup(design.id)}
+                    >
+                      Make product mockup
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="destructive"
+                      disabled={Boolean(busy) || !onDesk}
+                      onClick={() => void onDelete(design.id, design.title)}
+                    >
+                      Delete from desk
+                    </Button>
                   </div>
+                  <details className="text-xs">
+                    <summary className="cursor-pointer text-muted-foreground">Replace or clean</summary>
+                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                      <DeskFileButton
+                        label="Replace image"
+                        disabled={Boolean(busy)}
+                        onFile={(file) => void sendImage(design.id, "replace", file)}
+                      />
+                      <DeskFileButton
+                        label="Replace and clean"
+                        disabled={Boolean(busy)}
+                        onFile={(file) => void sendImage(design.id, "clean", file)}
+                      />
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={Boolean(busy) || !hasDesignImage}
+                        onClick={() => void sendImage(design.id, "clean")}
+                      >
+                        Clean image
+                      </Button>
+                    </div>
+                  </details>
                 </CardContent>
               </Card>
             );
