@@ -9,7 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { catalogLabel, type CatalogHit } from "@/lib/catalog-match";
 import { FERNORA_COLLAR_PRINT } from "@/lib/daily-batch";
+import { parseDeskJson } from "@/lib/desk-json";
 import {
   CLEAN_PRODUCT_PHOTO_NOTE,
   MISSING_IMAGE_KEY,
@@ -25,17 +27,12 @@ import {
 
 type DeskProduct = PrintRowBlank & { blueprintId: number };
 
-type CatalogHit = {
-  blueprintId: number;
-  title: string;
-  brand: string;
-  model: string;
-};
-
 type Quote = {
   description?: string;
+  productionLabel?: string | null;
   printingLabel?: string | null;
   shippingLabel?: string | null;
+  colors?: { name: string; hex: string }[];
   note?: string | null;
 };
 
@@ -53,9 +50,14 @@ const emptyDesk: DeskStatus = {
   productImages: {},
 };
 
-function catalogLabel(hit: CatalogHit) {
-  const product = [hit.brand, hit.model].filter(Boolean).join(" ");
-  return product ? `${hit.title} · ${product}` : hit.title;
+function deskHit(product: DeskProduct): CatalogHit {
+  const parts = product.product === "Printify" ? [] : product.product.split(" ").filter(Boolean);
+  return {
+    blueprintId: product.blueprintId,
+    title: product.name,
+    brand: parts[0] || "",
+    model: parts.slice(1).join(" "),
+  };
 }
 
 export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boolean }) {
@@ -87,7 +89,12 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
     () => printRowDesigns(theme, blank?.id || "live_poster", { words, blank: blank || undefined }),
     [theme, blank, words],
   );
-  const colors = useMemo(() => blankColorSwatches(blank?.id || ""), [blank?.id]);
+  const colors = useMemo(() => {
+    if (quote?.colors?.length) {
+      return quote.colors.map((row) => ({ uid: row.name, name: row.name, hex: row.hex }));
+    }
+    return blankColorSwatches(blank?.id || "");
+  }, [blank?.id, quote]);
   const color = colors.find((row) => row.uid === colorUid) || colors[0] || null;
   const chosen = designs.filter((design) => checked[design.id]);
   const hasProduct = Boolean(blank && desk.productImages[blank.id]);
@@ -109,6 +116,11 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
         setBlankId(result.product?.id || "");
         setCatalogPage(Boolean(result.catalogPage));
         setKeySet(result.pollinationsKeySet);
+        if (result.product) {
+          const hit = deskHit(result.product);
+          setPicked(hit);
+          setQuery(catalogLabel(hit));
+        }
       })
       .catch((error: Error) => setFormError(error.message));
   }, [stamp]);
@@ -164,22 +176,31 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
   }
 
   async function onUpload(file: File) {
-    if (!picked) {
-      setFormError("Choose a Printify product, then add its image.");
-      return;
-    }
     setBusy("upload");
     setFormError(null);
     try {
       const form = new FormData();
-      form.set("blueprintId", String(picked.blueprintId));
-      form.set("title", picked.title);
-      form.set("brand", picked.brand);
-      form.set("model", picked.model);
+      if (picked) {
+        form.set("blueprintId", String(picked.blueprintId));
+        form.set("title", picked.title);
+        form.set("brand", picked.brand);
+        form.set("model", picked.model);
+      }
       form.set("file", file);
       const response = await fetch("/api/prints/row/product", { method: "POST", body: form });
-      const json = (await response.json()) as { error?: string; product?: DeskProduct; catalogPage?: boolean };
+      const json = parseDeskJson<{
+        error?: string;
+        product?: DeskProduct;
+        catalog?: CatalogHit;
+        label?: string;
+        catalogPage?: boolean;
+      }>(await response.text());
       if (!response.ok || !json.product) throw new Error(json.error || "Upload failed");
+      const hit = json.catalog || deskHit(json.product);
+      setPicked(hit);
+      setQuery(json.label || catalogLabel(hit));
+      setHits([]);
+      setSearchNote(null);
       setProducts([json.product]);
       setBlankId(json.product.id);
       setCatalogPage(Boolean(json.catalogPage));
@@ -187,9 +208,6 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
         ...current,
         productImages: { [json.product!.id]: true },
       }));
-      setQuery("");
-      setPicked(null);
-      setHits([]);
       setStamp(Date.now());
       toast.success("Product image saved on this desk");
     } catch (error) {
@@ -394,7 +412,7 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
               ))}
             </ul>
           ) : null}
-          {picked ? <p className="mt-2 text-sm">{pickedLabel} is ready for a product image.</p> : null}
+          {picked && !hasProduct ? <p className="mt-2 text-sm">{pickedLabel} is ready for a product image.</p> : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -442,6 +460,7 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
               Add a product image to put that product in the list.
             </p>
           )}
+          {quote?.productionLabel ? <p className="mt-1 text-sm">{quote.productionLabel}</p> : null}
           {quote?.printingLabel ? <p className="mt-1 text-sm">{quote.printingLabel}</p> : null}
           {quote?.shippingLabel ? <p className="mt-1 text-sm">{quote.shippingLabel}</p> : null}
           {quote?.note ? <p className="mt-1 text-sm">{quote.note}</p> : null}

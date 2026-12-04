@@ -1,3 +1,5 @@
+import { NO_CATALOG_MATCH } from "@/lib/catalog-match";
+import { DESK_PAGE_INSTEAD_OF_DATA } from "@/lib/desk-json";
 import { getCredentials } from "@/lib/credentials";
 import { CATALOG_UNAVAILABLE, searchPrintifyBlueprints } from "@/lib/printify-quote";
 
@@ -12,10 +14,10 @@ export async function GET(request: Request) {
     const note = result.unavailable
       ? CATALOG_UNAVAILABLE
       : q.trim().length >= 2 && result.products.length === 0
-        ? "Printify did not return a matching product."
+        ? NO_CATALOG_MATCH
         : null;
     return Response.json({ ok: true, products: result.products, note });
   } catch {
-    return Response.json({ ok: true, products: [], note: CATALOG_UNAVAILABLE });
+    return Response.json({ ok: true, products: [], note: DESK_PAGE_INSTEAD_OF_DATA });
   }
 }
