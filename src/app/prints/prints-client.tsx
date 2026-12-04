@@ -480,8 +480,9 @@ export function PrintsClient({ openaiKeySet }: { openaiKeySet: boolean }) {
               {designs.map((design) => {
                 const mark = reviews[design.id] || { glanced: false, clean: false };
                 return (
-                  <li key={design.id} className="flex flex-wrap items-center gap-2">
-                    <span className="min-w-40 flex-1 text-sm">{design.title}</span>
+                  <li key={design.id} className="flex flex-col gap-2 border-b border-border/60 pb-2 sm:flex-row sm:items-center">
+                    <span className="text-sm sm:min-w-40 sm:flex-1">{design.title}</span>
+                    <div className="flex flex-wrap gap-2">
                     <Button
                       type="button"
                       size="sm"
@@ -501,6 +502,7 @@ export function PrintsClient({ openaiKeySet }: { openaiKeySet: boolean }) {
                     >
                       {mark.clean ? "Clean" : "Mark clean"}
                     </Button>
+                    </div>
                   </li>
                 );
               })}
