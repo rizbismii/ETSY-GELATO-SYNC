@@ -33,7 +33,7 @@ export { MISSING_IMAGE_KEY };
 
 const RESET_MARKER = "print-row-reset.json";
 
-type DrawImage = (prompt: string, reference: Uint8Array, openaiApiKey?: string) => Promise<Uint8Array>;
+type DrawImage = (prompt: string, reference: Uint8Array | undefined, apiKey?: string) => Promise<Uint8Array>;
 
 /**
  * First visit of this page clears older desk copies once.
@@ -93,7 +93,7 @@ export async function generatePrintRow(input: {
   blankId: string;
   root?: string;
   imageKeySet?: boolean;
-  openaiApiKey?: string;
+  pollinationsApiKey?: string;
   draw?: DrawImage;
 }) {
   const root = input.root ?? process.cwd();
@@ -106,10 +106,8 @@ export async function generatePrintRow(input: {
   const dir = deskBatchDirectory(root);
   const saved: string[] = [];
   for (const row of rows) {
-    const art = await draw(row.prompt, product.bytes, input.openaiApiKey);
-    const png = await resizeDeskPng(art);
-    await writeDeskDesignImage(dir, row.id, png, "png");
-    await writeDesignRecord(dir, row);
+    const art = await draw(row.prompt, undefined, input.pollinationsApiKey);
+    await saveDeskArtwork(dir, row, art, product.bytes, row.prompt);
     saved.push(row.id);
   }
   return { saved, scope: "desk" as const, publish: false as const };
@@ -122,7 +120,7 @@ export async function editPrintRow(input: {
   prompt: string;
   root?: string;
   imageKeySet?: boolean;
-  openaiApiKey?: string;
+  pollinationsApiKey?: string;
   draw?: DrawImage;
 }) {
   const text = input.prompt.trim();
@@ -144,12 +142,9 @@ export async function editPrintRow(input: {
   }
   assertImageKey(input);
   const current = await findDeskDesignImage(dir, row.id);
-  const reference = current?.bytes.byteLength ? current.bytes : product.bytes;
   const draw = input.draw ?? defaultDraw;
-  const art = await draw(text, reference, input.openaiApiKey);
-  const png = await resizeDeskPng(art);
-  await writeDeskDesignImage(dir, row.id, png, "png");
-  await writeDesignRecord(dir, { ...row, prompt: text });
+  const art = await draw(text, current?.bytes.byteLength ? current.bytes : undefined, input.pollinationsApiKey);
+  await saveDeskArtwork(dir, row, art, product.bytes, text);
   return { id: row.id, kind: "design" as const, scope: "desk" as const, publish: false as const };
 }
 
@@ -166,16 +161,30 @@ export function printRowDeskTitle(design: PrintRowDesign) {
   return deskDesignTitle(design);
 }
 
-function assertImageKey(input: { imageKeySet?: boolean; openaiApiKey?: string; draw?: DrawImage }) {
+function assertImageKey(input: { imageKeySet?: boolean; pollinationsApiKey?: string; draw?: DrawImage }) {
   if (input.draw) return;
-  if (input.openaiApiKey?.trim()) return;
+  if (input.pollinationsApiKey?.trim()) return;
   if (!input.imageKeySet) throw new Error(MISSING_IMAGE_KEY);
 }
 
-async function defaultDraw(prompt: string, reference: Uint8Array, openaiApiKey?: string) {
-  const { generatePrintTemplate } = await import("./print-studio.ts");
-  const bytes = await generatePrintTemplate({ prompt, reference, openaiApiKey });
-  return new Uint8Array(bytes);
+async function defaultDraw(prompt: string, reference: Uint8Array | undefined, apiKey?: string) {
+  const { generatePollinationsImage } = await import("./pollinations-image.ts");
+  return generatePollinationsImage({ prompt, reference, apiKey });
+}
+
+/** Sharp resizes the returned art, composites it onto the product photo, and saves both PNGs on the desk. */
+async function saveDeskArtwork(
+  dir: string,
+  row: PrintRowDesign,
+  art: Uint8Array,
+  product: Uint8Array,
+  prompt: string,
+) {
+  const png = await resizeDeskPng(art);
+  await writeDeskDesignImage(dir, row.id, png, "png");
+  await writeDesignRecord(dir, { ...row, prompt });
+  const mockup = await compositeProductMockup(product, png);
+  await writeNamedDeskPng(dir, printRowMockupName(row.id, row.blankId), mockup);
 }
 
 async function writeDesignRecord(dir: string, row: PrintRowDesign) {

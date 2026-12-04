@@ -32,26 +32,24 @@ import {
 } from "@/lib/print-row-designs";
 
 type DeskStatus = {
-  openaiKeySet: boolean;
   images: Record<string, boolean>;
   mockups: Record<string, boolean>;
   productImages: Record<string, boolean>;
 };
 
 const emptyDesk: DeskStatus = {
-  openaiKeySet: false,
   images: {},
   mockups: {},
   productImages: {},
 };
 
-export function PrintsClient({ openaiKeySet }: { openaiKeySet: boolean }) {
+export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boolean }) {
   const [blankId, setBlankId] = useState("live_tee_bloom");
   const [theme, setTheme] = useState<PrintRowTheme>("festive");
   const [colorUid, setColorUid] = useState("white");
-  const [desk, setDesk] = useState<DeskStatus>({ ...emptyDesk, openaiKeySet });
+  const [desk, setDesk] = useState<DeskStatus>(emptyDesk);
   const [key, setKey] = useState("");
-  const [keySet, setKeySet] = useState(openaiKeySet);
+  const [keySet, setKeySet] = useState(pollinationsKeySet);
   const [reviews, setReviews] = useState<Record<string, ReviewMark>>({});
   const [reviewOpen, setReviewOpen] = useState(false);
   const [editFor, setEditFor] = useState<string | null>(null);
@@ -74,15 +72,14 @@ export function PrintsClient({ openaiKeySet }: { openaiKeySet: boolean }) {
   }, [blank.id, colors]);
 
   useEffect(() => {
-    void api<DeskStatus & { openaiKeySet: boolean }>("/api/prints/row")
+    void api<DeskStatus & { pollinationsKeySet: boolean }>("/api/prints/row")
       .then((result) => {
         setDesk({
-          openaiKeySet: result.openaiKeySet,
           images: result.images || {},
           mockups: result.mockups || {},
           productImages: result.productImages || {},
         });
-        setKeySet(result.openaiKeySet);
+        setKeySet(result.pollinationsKeySet);
       })
       .catch((error: Error) => setFormError(error.message));
   }, [stamp]);
@@ -128,12 +125,14 @@ export function PrintsClient({ openaiKeySet }: { openaiKeySet: boolean }) {
           action: "generate",
           theme,
           blankId: blank.id,
-          ...(key.trim() ? { openaiApiKey: key.trim() } : {}),
+          ...(key.trim() ? { pollinationsApiKey: key.trim() } : {}),
         }),
       });
+      const ready = Object.fromEntries(result.saved.map((id) => [id, true]));
       setDesk((current) => ({
         ...current,
-        images: { ...current.images, ...Object.fromEntries(result.saved.map((id) => [id, true])) },
+        images: { ...current.images, ...ready },
+        mockups: { ...current.mockups, ...ready },
       }));
       if (key.trim()) setKeySet(true);
       setStamp(Date.now());
@@ -160,13 +159,13 @@ export function PrintsClient({ openaiKeySet }: { openaiKeySet: boolean }) {
           theme,
           blankId: blank.id,
           prompt,
-          ...(key.trim() ? { openaiApiKey: key.trim() } : {}),
+          ...(key.trim() ? { pollinationsApiKey: key.trim() } : {}),
         }),
       });
       setDesk((current) => ({
         ...current,
         images: result.kind === "design" ? { ...current.images, [id]: true } : current.images,
-        mockups: result.kind === "mockup" ? { ...current.mockups, [id]: true } : current.mockups,
+        mockups: { ...current.mockups, [id]: true },
       }));
       if (key.trim()) setKeySet(true);
       setStamp(Date.now());
@@ -183,10 +182,10 @@ export function PrintsClient({ openaiKeySet }: { openaiKeySet: boolean }) {
   async function onSaveKey() {
     setBusy("key");
     try {
-      await api("/api/prints/generate", { method: "PUT", body: JSON.stringify({ openaiApiKey: key }) });
+      await api("/api/prints/generate", { method: "PUT", body: JSON.stringify({ pollinationsApiKey: key }) });
       setKey("");
       setKeySet(true);
-      toast.success("Image key saved on this desk");
+      toast.success("Pollinations key saved on this desk");
     } catch (error) {
       toast.error((error as Error).message);
     } finally {
@@ -247,13 +246,13 @@ export function PrintsClient({ openaiKeySet }: { openaiKeySet: boolean }) {
         ) : null}
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
           <div>
-            <Label htmlFor="openai-key">Image key</Label>
+            <Label htmlFor="pollinations-key">Pollinations key</Label>
             <Input
-              id="openai-key"
+              id="pollinations-key"
               type="password"
               value={key}
               autoComplete="off"
-              placeholder={keySet ? "Saved on this desk" : "Paste an image key"}
+              placeholder={keySet ? "Saved on this desk" : "Paste a Pollinations key"}
               onChange={(event) => setKey(event.target.value)}
             />
           </div>
@@ -380,8 +379,8 @@ export function PrintsClient({ openaiKeySet }: { openaiKeySet: boolean }) {
             Generate
           </Button>
           <p className="max-w-xl text-xs leading-5 text-muted-foreground">
-            Generate draws 16 different designs with the image model, using this product image. The
-            desk only resizes, composites, and saves each PNG. It does not draw the artwork.
+            Generate asks Pollinations for 16 designs. Sharp only resizes each one, composites it onto
+            this product image, and saves the PNGs on this desk. It does not draw the artwork.
           </p>
         </div>
       </form>

@@ -25,7 +25,12 @@ export async function POST(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    const body = (await request.json()) as { openaiApiKey?: string };
+    const body = (await request.json()) as { openaiApiKey?: string; pollinationsApiKey?: string };
+    if (body.pollinationsApiKey !== undefined) {
+      if (!body.pollinationsApiKey.trim()) throw new Error("Paste a Pollinations key");
+      await patchCredentials({ pollinationsApiKey: body.pollinationsApiKey.trim() });
+      return Response.json({ ok: true, pollinationsKeySet: true });
+    }
     if (!body.openaiApiKey?.trim()) throw new Error("Paste an OpenAI image key");
     await patchCredentials({ openaiApiKey: body.openaiApiKey.trim() });
     return Response.json({ ok: true, openaiKeySet: true });

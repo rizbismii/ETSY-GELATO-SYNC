@@ -1,8 +1,8 @@
 import { CLOTHING_COLORS, TEE_COLORS } from "./clothing.ts";
 import { FERNORA_COLLAR_PRINT, SOLD_PRINTIFY_TEMPLATES } from "./daily-batch.ts";
 
-/** Shown on the page when the image key is not saved. The form stays up. */
-export const MISSING_IMAGE_KEY = "Save an OpenAI image key on this page to generate print templates";
+/** Shown on the page when the Pollinations key is not saved. The form stays up. */
+export const MISSING_IMAGE_KEY = "Save a Pollinations key on this page to generate the 16 designs";
 
 export const PRINT_ROW_THEMES = ["festive", "nature", "wildlife"] as const;
 export type PrintRowTheme = (typeof PRINT_ROW_THEMES)[number];

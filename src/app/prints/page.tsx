@@ -7,5 +7,5 @@ export const dynamic = "force-dynamic";
 export default async function PrintsPage() {
   await resetOlderDeskDesigns();
   const creds = await getCredentials();
-  return <PrintsClient openaiKeySet={Boolean(creds.openaiApiKey)} />;
+  return <PrintsClient pollinationsKeySet={Boolean(creds.pollinationsApiKey)} />;
 }
