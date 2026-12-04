@@ -113,7 +113,7 @@ async function compositeOnBox(blank: Uint8Array, design: Uint8Array, box: PhotoB
 }
 
 async function placeArt(
-  base: sharp.Sharp,
+  base: ReturnType<typeof sharp>,
   design: Uint8Array,
   span: number,
   centerX: number,

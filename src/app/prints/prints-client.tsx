@@ -129,7 +129,7 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
     return () => {
       cancel = true;
     };
-  }, [blank?.id, stamp]);
+  }, [blank, stamp]);
 
   useEffect(() => {
     const q = query.trim();
