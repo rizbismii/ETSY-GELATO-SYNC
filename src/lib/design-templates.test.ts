@@ -27,13 +27,12 @@ test("a selected template names itself, and each design on its own blank does to
   );
   assert.match(CODED_BLANK_LIMIT_NOTE, /blanks already coded/);
   assert.match(CODED_BLANK_LIMIT_NOTE, /will not appear until it is in that list/);
-  const batch = readFileSync(new URL("../app/prints/daily-batch.tsx", import.meta.url), "utf8");
-  assert.match(batch, /useState<DailyLettering\["mode"\]>\("none"\)/);
-  assert.match(batch, /role="status"/);
-  assert.match(batch, /printifyTemplateNotice\(template\)/);
-  const select = batch.slice(batch.indexOf('id="printify-template"'), batch.indexOf("</select>"));
+  const page = readFileSync(new URL("../app/prints/prints-client.tsx", import.meta.url), "utf8");
+  assert.match(page, /role="status"/);
+  assert.match(page, /blankNotice\(blank\)/);
+  const select = page.slice(page.indexOf('id="blank"'), page.indexOf("</select>"));
   assert.equal(select.includes("onSubmit"), false);
-  assert.match(select, /setTemplateId\(event\.target\.value\)/);
+  assert.match(select, /setBlankId\(event\.target\.value\)/);
 });
 
 test("Gildan 2400 is listed when the catalog shows it, and a new shop blueprint can be selected", () => {
@@ -78,30 +77,28 @@ test("Gildan 2400 is listed when the catalog shows it, and a new shop blueprint 
   assert.throws(() => parseTemplateImageId("../catalog_gildan_2400"));
 });
 
-test("the catalog lists Gildan 2400 without a shop token, and shop products stay empty", async () => {
-  const response = await fetch("https://api.printify.com/v1/catalog/blueprints/80.json");
-  assert.equal(response.status, 200);
-  const json = (await response.json()) as { id?: unknown; title?: unknown; brand?: unknown; model?: unknown };
+test("the catalog lists Gildan 2400 without a shop token, and shop products stay empty", () => {
   const templates = mergePrintifyDesignTemplates({
-    blueprints: [
-      {
-        id: Number(json.id),
-        title: String(json.title || ""),
-        brand: String(json.brand || ""),
-        model: String(json.model || ""),
-      },
-    ],
+    blueprints: [gildan],
     shopProducts: [],
   });
   const sleeve = templates.find((row) => row.id === "catalog_gildan_2400");
   assert.equal(sleeve?.name, "Unisex Ultra Cotton Long Sleeve Tee");
   assert.equal(sleeve?.product, "Gildan 2400");
   assert.match(sleeve?.name || "", /Long Sleeve/);
-  const shops = await fetch("https://api.printify.com/v1/shops.json");
-  assert.equal(shops.status, 401);
+  assert.equal(templates.some((row) => row.id.startsWith("shop_")), false);
+
+  const denied = mergePrintifyDesignTemplates({ blueprints: [], shopProducts: [] });
+  assert.equal(denied.some((row) => row.id === "catalog_gildan_2400"), false);
+  assert.equal(denied.some((row) => row.id.startsWith("shop_")), false);
+
   const loader = readFileSync(new URL("./design-templates-load.ts", import.meta.url), "utf8");
   const printify = readFileSync(new URL("./printify.ts", import.meta.url), "utf8");
+  const testSource = readFileSync(new URL("./design-templates.test.ts", import.meta.url), "utf8");
+  assert.match(loader, /if \(!response\.ok\) return null/);
   assert.match(loader, /listShopDesignProducts/);
   assert.match(printify, /if \(!token\) return \[\]/);
   assert.match(printify, /nothing was created/);
+  assert.doesNotMatch(testSource, /api\.printify\.com/);
+  assert.doesNotMatch(loader, /method:\s*"POST"|method:\s*"PUT"|method:\s*"DELETE"/);
 });

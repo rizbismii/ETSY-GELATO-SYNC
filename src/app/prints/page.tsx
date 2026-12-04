@@ -1,9 +1,11 @@
 import { PrintsClient } from "@/app/prints/prints-client";
-import { loadPrintifyDesignTemplates } from "@/lib/design-templates-load";
+import { getCredentials } from "@/lib/credentials";
+import { resetOlderDeskDesigns } from "@/lib/print-row";
 
 export const dynamic = "force-dynamic";
 
 export default async function PrintsPage() {
-  const designTemplates = await loadPrintifyDesignTemplates();
-  return <PrintsClient designTemplates={designTemplates} />;
+  await resetOlderDeskDesigns();
+  const creds = await getCredentials();
+  return <PrintsClient openaiKeySet={Boolean(creds.openaiApiKey)} />;
 }

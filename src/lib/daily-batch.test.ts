@@ -150,23 +150,25 @@ test("the batch stays on the prints page and does not delete shop products", () 
   const lib = readFileSync(new URL("./daily-batch.ts", import.meta.url), "utf8");
   const desk = readFileSync(new URL("./daily-batch-desk.ts", import.meta.url), "utf8");
   const route = readFileSync(new URL("../app/api/prints/daily/route.ts", import.meta.url), "utf8");
-  const batch = readFileSync(new URL("../app/prints/daily-batch.tsx", import.meta.url), "utf8");
   const prints = [
     readFileSync(new URL("../app/prints/page.tsx", import.meta.url), "utf8"),
     readFileSync(new URL("../app/prints/prints-client.tsx", import.meta.url), "utf8"),
   ].join("\n");
   assert.equal(existsSync(new URL("../app/prints/daily/page.tsx", import.meta.url)), false);
-  assert.match(prints, /<DailyBatch/);
+  assert.match(prints, /data-print-row/);
+  assert.match(prints, /overflow-x-auto/);
+  assert.match(prints, /Submit \{clean\.length\} clean to Printify/);
+  assert.match(prints, /disabled=\{busy !== null \|\| clean\.length === 0\}/);
   assert.doesNotMatch(prints, /href=["']\/prints\/daily["']/);
-  for (const source of [lib, desk, route, batch]) {
+  assert.doesNotMatch(prints, /Add a design image first/);
+  assert.doesNotMatch(prints, /No desk image yet/);
+  for (const source of [lib, desk, route]) {
     assert.doesNotMatch(source, /from ["']@\/lib\/(printify|etsy|shopify|credentials|desk-credentials)/);
     assert.doesNotMatch(source, /\/api\/prints\/push/);
     assert.doesNotMatch(source, /\/api\/listings/);
     assert.doesNotMatch(source, /openai/i);
     assert.doesNotMatch(source, /credentials\.json/);
   }
-  assert.match(batch, /\/api\/prints\/daily/);
-  assert.match(batch, /Submit \{clean.length\} clean to Printify/);
   assert.match(route, /action === "clear"/);
   assert.match(route, /clearOldDeskDesigns\(dir\)/);
   assert.match(route, /clearOldDeskDesigns\(legacyPublicDeskDirectory\(\)\)/);
@@ -174,8 +176,7 @@ test("the batch stays on the prints page and does not delete shop products", () 
   assert.doesNotMatch(getHandler, /clearOldDeskDesigns|clearDeskBatch/);
   assert.match(route, /action === "push"/);
   assert.match(route, /action === "delete"/);
-  assert.match(batch, /Clear old desk designs/);
-  assert.match(batch, /Delete from desk/);
+  assert.match(prints, /resetOlderDeskDesigns/);
   assert.match(dailyBatchLabel(new Date("2026-11-28T04:00:00Z")), /2026/);
   const submit = readFileSync(new URL("../app/api/prints/submit/route.ts", import.meta.url), "utf8");
   const submitLib = readFileSync(new URL("./desk-submit.ts", import.meta.url), "utf8");
@@ -342,11 +343,10 @@ test("image edit keeps the typed description and no words unless Words is on", (
   assert.throws(() => imageEditPrompt("   ", "none"));
   const edit = readFileSync(new URL("../app/api/prints/daily/edit/route.ts", import.meta.url), "utf8");
   const upload = readFileSync(new URL("../app/api/prints/daily/template-image/route.ts", import.meta.url), "utf8");
-  const batch = readFileSync(new URL("../app/prints/daily-batch.tsx", import.meta.url), "utf8");
-  assert.match(batch, /Add product image/);
-  assert.match(batch, /AI edit image/);
-  assert.match(batch, /Edit image/);
-  assert.match(batch, /mode === "none"/);
+  const page = readFileSync(new URL("../app/prints/prints-client.tsx", import.meta.url), "utf8");
+  assert.match(page, /Upload a product image/);
+  assert.match(page, /Edit AI image/);
+  assert.match(page, /add a mockup/i);
   assert.doesNotMatch(edit, /submitCleanDesigns/);
   assert.doesNotMatch(edit, /publish\.json/);
   assert.doesNotMatch(edit, /public\/catalog/);
