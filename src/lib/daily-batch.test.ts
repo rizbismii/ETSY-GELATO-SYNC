@@ -157,8 +157,9 @@ test("the batch stays on the prints page and does not delete shop products", () 
   assert.equal(existsSync(new URL("../app/prints/daily/page.tsx", import.meta.url)), false);
   assert.match(prints, /data-print-row/);
   assert.match(prints, /overflow-x-auto/);
-  assert.match(prints, /Submit \{clean\.length\} clean to Printify/);
-  assert.match(prints, /disabled=\{busy !== null \|\| clean\.length === 0\}/);
+  assert.match(prints, /Submit \{chosen\.length\} to Printify/);
+  assert.match(prints, /disabled=\{busy !== null \|\| chosen\.length === 0\}/);
+  assert.match(prints, /type="checkbox"/);
   assert.doesNotMatch(prints, /href=["']\/prints\/daily["']/);
   assert.doesNotMatch(prints, /Add a design image first/);
   assert.doesNotMatch(prints, /No desk image yet/);

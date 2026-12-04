@@ -1,26 +1,21 @@
 import { getCredentials, patchCredentials } from "@/lib/credentials";
+import { readDeskProduct } from "@/lib/desk-product";
 import { submitCleanDesigns } from "@/lib/desk-submit";
 import {
   MISSING_IMAGE_KEY,
   editPrintRow,
   generatePrintRow,
-  printRowSubmitRows,
+  printRowCheckedRows,
   readPrintRowDesk,
 } from "@/lib/print-row";
-import { editAsksForMockup, parsePrintRowBlank, parsePrintRowTheme } from "@/lib/print-row-designs";
+import { editAsksForMockup, parsePrintRowBlank, parsePrintRowTheme, parsePrintRowWords } from "@/lib/print-row-designs";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-function reviewsFrom(value: unknown) {
-  const reviews: Record<string, { glanced: boolean; clean: boolean }> = {};
-  if (!value || typeof value !== "object") return reviews;
-  for (const [id, mark] of Object.entries(value as Record<string, unknown>)) {
-    if (!mark || typeof mark !== "object") continue;
-    const row = mark as { glanced?: unknown; clean?: unknown };
-    reviews[id] = { glanced: row.glanced === true, clean: row.clean === true };
-  }
-  return reviews;
+function checkedFrom(value: unknown) {
+  if (!Array.isArray(value)) return [];
+  return value.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length < 80).slice(0, 16);
 }
 
 export async function GET() {
@@ -37,11 +32,13 @@ export async function POST(request: Request) {
       blankId?: unknown;
       id?: unknown;
       prompt?: unknown;
-      reviews?: unknown;
+      checked?: unknown;
+      words?: unknown;
       pollinationsApiKey?: unknown;
     };
     const action = String(body.action || "");
     const theme = parsePrintRowTheme(String(body.theme || ""));
+    const words = parsePrintRowWords(body.words);
     const blankId = parsePrintRowBlank(String(body.blankId || "")).id;
     const pasted = typeof body.pollinationsApiKey === "string" ? body.pollinationsApiKey.trim() : "";
     const needsImage = action === "generate" || (action === "edit" && !editAsksForMockup(String(body.prompt || "")));
@@ -53,7 +50,7 @@ export async function POST(request: Request) {
       if (pasted) await patchCredentials({ pollinationsApiKey: pasted });
     }
     if (action === "generate") {
-      const result = await generatePrintRow({ theme, blankId, imageKeySet: true, pollinationsApiKey });
+      const result = await generatePrintRow({ theme, blankId, words, imageKeySet: true, pollinationsApiKey });
       return Response.json({ ok: true, ...result });
     }
     if (action === "edit") {
@@ -68,7 +65,9 @@ export async function POST(request: Request) {
       return Response.json({ ok: true, ...result });
     }
     if (action === "submit") {
-      const rows = printRowSubmitRows(theme, blankId, reviewsFrom(body.reviews));
+      const product = await readDeskProduct();
+      const rows = printRowCheckedRows(theme, blankId, checkedFrom(body.checked), words, product);
+      if (!rows.length) throw new Error("Check a design before submitting");
       const result = await submitCleanDesigns(rows);
       return Response.json({ ok: true, ...result });
     }

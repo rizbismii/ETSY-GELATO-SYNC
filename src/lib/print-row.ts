@@ -1,7 +1,9 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
-import { deskDesignTitle, designsToSave, SOLD_PRINTIFY_TEMPLATES } from "./daily-batch.ts";
+import { deskDesignTitle } from "./daily-batch.ts";
+import { readDeskProduct, type DeskProduct } from "./desk-product.ts";
+import { inspectProductPhoto } from "./product-photo.ts";
 import {
   clearDeskBatch,
   deskBatchDirectory,
@@ -21,11 +23,13 @@ import {
   editAsksForMockup,
   parsePrintRowBlank,
   parsePrintRowTheme,
+  parsePrintRowWords,
   printRowDesignIds,
   printRowDesigns,
   printRowMockupName,
   type PrintRowDesign,
   type PrintRowTheme,
+  type PrintRowWords,
 } from "./print-row-designs.ts";
 import { readTemplateImage } from "./template-image.ts";
 
@@ -80,24 +84,36 @@ export async function readPrintRowDesk(root = process.cwd()) {
     images[id] = names.some((name) => name.replace(/\.(png|jpe?g|webp)$/i, "") === key);
     mockups[id] = names.some((name) => name.startsWith(`${key}-`) && name.endsWith("-mockup.png"));
   }
+  const product = await readDeskProduct(root);
   const productImages: Record<string, boolean> = {};
-  for (const blank of SOLD_PRINTIFY_TEMPLATES) {
-    const image = await readTemplateImage(blank.id, root);
-    productImages[blank.id] = Boolean(image?.bytes.byteLength);
+  let catalogPage = false;
+  if (product) {
+    const image = await readTemplateImage(product.id, root);
+    productImages[product.id] = Boolean(image?.bytes.byteLength);
+    if (image?.bytes.byteLength) {
+      try {
+        catalogPage = (await inspectProductPhoto(image.bytes)).kind === "catalog-page";
+      } catch {
+        catalogPage = false;
+      }
+    }
   }
-  return { images, mockups, productImages, scope: "desk" as const };
+  return { images, mockups, productImages, product, catalogPage, scope: "desk" as const };
 }
 
 export async function generatePrintRow(input: {
   theme: PrintRowTheme;
   blankId: string;
+  words?: PrintRowWords;
   root?: string;
   imageKeySet?: boolean;
   pollinationsApiKey?: string;
   draw?: DrawImage;
 }) {
   const root = input.root ?? process.cwd();
-  const rows = printRowDesigns(input.theme, input.blankId);
+  const stored = await readDeskProduct(root);
+  const blank = stored?.id === input.blankId ? stored : undefined;
+  const rows = printRowDesigns(input.theme, input.blankId, { words: parsePrintRowWords(input.words), blank });
   if (rows.length !== 16) throw new Error("A row is 16 designs");
   const product = await readTemplateImage(input.blankId, root);
   if (!product?.bytes.byteLength) throw new Error("Upload a product image first");
@@ -127,7 +143,9 @@ export async function editPrintRow(input: {
   if (!text) throw new Error("Write a prompt for this design");
   if (text.length > 4000) throw new Error("Prompt is too long");
   const root = input.root ?? process.cwd();
-  const row = printRowDesigns(input.theme, input.blankId).find((item) => item.id === input.id);
+  const saved = await readDeskProduct(root);
+  const blank = saved?.id === input.blankId ? saved : undefined;
+  const row = printRowDesigns(input.theme, input.blankId, { blank }).find((item) => item.id === input.id);
   if (!row) throw new Error("Unknown design");
   const product = await readTemplateImage(input.blankId, root);
   if (!product?.bytes.byteLength) throw new Error("Upload a product image first");
@@ -148,13 +166,18 @@ export async function editPrintRow(input: {
   return { id: row.id, kind: "design" as const, scope: "desk" as const, publish: false as const };
 }
 
-export function printRowSubmitRows(
+export function printRowCheckedRows(
   theme: string,
   blankId: string,
-  reviews: Record<string, { glanced?: boolean; clean?: boolean } | undefined>,
+  checked: readonly string[],
+  words?: PrintRowWords,
+  blank?: DeskProduct | null,
 ) {
-  const rows = printRowDesigns(parsePrintRowTheme(theme), parsePrintRowBlank(blankId).id);
-  return designsToSave(rows, reviews);
+  const id = parsePrintRowBlank(blankId).id;
+  return printRowDesigns(parsePrintRowTheme(theme), id, {
+    words: parsePrintRowWords(words),
+    blank: blank?.id === id ? blank : undefined,
+  }).filter((row) => checked.includes(row.id));
 }
 
 export function printRowDeskTitle(design: PrintRowDesign) {

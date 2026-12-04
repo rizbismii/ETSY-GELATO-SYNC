@@ -52,3 +52,13 @@ export async function writeTemplateImage(id: string, bytes: Uint8Array, ext: str
   await writeFile(imagePath(dir, key, ext), bytes);
   return { id: key, ext };
 }
+
+export async function deleteTemplateImage(id: string, root = process.cwd()) {
+  const key = parseTemplateImageId(id);
+  const dir = templateImageDirectory(root);
+  for (const ext of IMAGE_EXTS) {
+    await unlink(imagePath(dir, key, ext)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+  }
+}

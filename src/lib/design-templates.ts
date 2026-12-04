@@ -68,7 +68,7 @@ export function printifyTemplateNotice(template: { name: string; product: string
 export function isDesignTemplateId(id: string) {
   if (SOLD_PRINTIFY_TEMPLATES.some((row) => row.id === id)) return true;
   if (CODED_CATALOG_DESIGN_BLANKS.some((row) => row.id === id)) return true;
-  return /^shop_[0-9]+$/.test(id);
+  return /^shop_[0-9]+$/.test(id) || /^blueprint_[1-9][0-9]*$/.test(id);
 }
 
 function codedBlankTemplate(blank: (typeof CODED_CATALOG_DESIGN_BLANKS)[number]): DesignPrintifyTemplate {
