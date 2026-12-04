@@ -9,14 +9,14 @@ const OCR_CACHE = path.join(tmpdir(), "pressroom-tesseract");
  * This does not call Printify or Pollinations, and it does not log secrets.
  */
 export async function readCatalogImageText(bytes: Uint8Array): Promise<string> {
-  let worker: { terminate: () => Promise<unknown> } | null = null;
+  const handle: { stop: (() => Promise<void>) | null } = { stop: null };
   let stopped = false;
   const read = async () => {
     try {
       const prepared = await prepareForReading(bytes);
       const { createWorker } = await import("tesseract.js");
       const created = await createWorker("eng", 1, { logger: () => {}, cachePath: OCR_CACHE });
-      worker = created;
+      handle.stop = () => created.terminate().then(() => undefined);
       if (stopped) return "";
       const recognized = await created.recognize(Buffer.from(prepared));
       return (recognized.data.text || "")
@@ -36,7 +36,7 @@ export async function readCatalogImageText(bytes: Uint8Array): Promise<string> {
     ]);
   } finally {
     stopped = true;
-    await worker?.terminate().catch(() => {});
+    await handle.stop?.().catch(() => {});
   }
 }
 
