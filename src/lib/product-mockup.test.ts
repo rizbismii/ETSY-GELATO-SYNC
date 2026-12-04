@@ -7,7 +7,8 @@ import { test } from "node:test";
 import sharp from "sharp";
 import { prepareDailyBatch } from "./daily-batch.ts";
 import { writeDeskDesignImage } from "./daily-batch-desk.ts";
-import { planProductMockup, runProductMockup } from "./product-mockup.ts";
+import { compositeProductMockup, planProductMockup, runProductMockup } from "./product-mockup.ts";
+import { inspectProductPhoto } from "./product-photo.ts";
 import {
   catalogProductPhotoUrl,
   isLocalCatalogProductPhoto,
@@ -170,4 +171,66 @@ test("product mockup uses a catalog product photo when the template has no desk 
   const preferred = await sharp(await readFile(mockup)).raw().toBuffer({ resolveWithObject: true });
   assert.equal(preferred.data[0], 250);
   assert.deepEqual(await readFile(catalogFile), before);
+});
+
+test("a clean product photo gets the art on the garment, and a catalog page is still composited", async () => {
+  const shirt = await sharp({
+    create: { width: 100, height: 140, channels: 3, background: { r: 245, g: 245, b: 245 } },
+  })
+    .composite([
+      {
+        input: await sharp({
+          create: { width: 50, height: 100, channels: 3, background: { r: 20, g: 40, b: 90 } },
+        })
+          .png()
+          .toBuffer(),
+        left: 25,
+        top: 20,
+      },
+    ])
+    .png()
+    .toBuffer();
+  const photo = await inspectProductPhoto(new Uint8Array(shirt));
+  assert.equal(photo.kind, "garment");
+  assert.ok(photo.box);
+  assert.ok(photo.box.left >= 15 && photo.box.left <= 35);
+  const art = await sharp({
+    create: { width: 12, height: 12, channels: 3, background: { r: 220, g: 10, b: 10 } },
+  })
+    .png()
+    .toBuffer();
+  const onGarment = await sharp(await compositeProductMockup(new Uint8Array(shirt), new Uint8Array(art)))
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  assert.equal(onGarment.data[0], 245);
+  const centerX = Math.round(photo.box.left + photo.box.width / 2);
+  const chestY = Math.round(photo.box.top + photo.box.height * 0.38);
+  const chest = (chestY * onGarment.info.width + centerX) * onGarment.info.channels;
+  assert.equal(onGarment.data[chest], 220);
+
+  const page = sharp({
+    create: { width: 120, height: 90, channels: 3, background: { r: 250, g: 250, b: 250 } },
+  });
+  const blocks = [];
+  for (let index = 0; index < 12; index += 1) {
+    blocks.push({
+      input: await sharp({
+        create: { width: 8, height: 6, channels: 3, background: { r: 20 + index, g: 30, b: 40 } },
+      })
+        .png()
+        .toBuffer(),
+      left: 8 + (index % 4) * 28,
+      top: 8 + Math.floor(index / 4) * 26,
+    });
+  }
+  const catalog = await page.composite(blocks).png().toBuffer();
+  const catalogPhoto = await inspectProductPhoto(new Uint8Array(catalog));
+  assert.equal(catalogPhoto.kind, "catalog-page");
+  const pasted = await compositeProductMockup(
+    new Uint8Array(catalog),
+    new Uint8Array(art),
+  );
+  assert.equal(pasted[0], 0x89);
+  const pastedRaw = await sharp(pasted).raw().toBuffer({ resolveWithObject: true });
+  assert.equal(pastedRaw.data[0], 250);
 });

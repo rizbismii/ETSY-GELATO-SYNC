@@ -215,7 +215,9 @@ test("Catalog dropdown order is All, Quotes, Botanical, Scenic, Home décor, Ori
   assert.match(prints, /Generate/);
   assert.match(prints, /Edit AI image/);
   assert.match(prints, /overflow-x-auto/);
-  assert.match(prints, /festive, nature, or wildlife/);
+  assert.match(prints, /Christmas/);
+  assert.match(prints, /No words/);
+  assert.match(prints, /type="checkbox"/);
   assert.match(readFileSync(new URL("../components/app-shell.tsx", import.meta.url), "utf8"), /\/prints/);
   assert.doesNotMatch(listings, /lg:h-full/);
   assert.doesNotMatch(listings, /After ads/);

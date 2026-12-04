@@ -15,6 +15,7 @@ import {
   catalogProductPhotoUrl,
   isLocalCatalogProductPhoto,
 } from "./product-mockup-plan.ts";
+import { artworkAnchor, inspectProductPhoto, type PhotoBox } from "./product-photo.ts";
 import { parseTemplateImageId, readTemplateImage } from "./template-image.ts";
 
 const MOCKUP_NAME = /^[a-z0-9]+(?:[-_][a-z0-9]+)*-mockup\.png$/;
@@ -80,27 +81,57 @@ export function mockupFileName(designId: string, templateId: string) {
 
 export async function compositeProductMockup(blank: Uint8Array, design: Uint8Array) {
   try {
-    const base = sharp(blank, { failOn: "error" }).rotate();
-    const meta = await base.clone().metadata();
-    const width = meta.width;
-    const height = meta.height;
-    if (!width || !height) throw new Error(UNREADABLE);
-    const span = Math.max(1, Math.round(Math.min(width, height) * 0.58));
-    const art = await sharp(design, { failOn: "error" })
-      .rotate()
-      .resize(span, span, { fit: "inside" })
-      .png()
-      .toBuffer();
-    const artMeta = await sharp(art).metadata();
-    const artWidth = artMeta.width || 1;
-    const artHeight = artMeta.height || 1;
-    const left = Math.max(0, Math.round((width - artWidth) / 2));
-    const top = Math.max(0, Math.round((height - artHeight) / 2));
-    return new Uint8Array(await base.composite([{ input: art, left, top }]).png().toBuffer());
+    const photo = await inspectProductPhoto(blank);
+    if (photo.kind === "garment" && photo.box) return await compositeOnBox(blank, design, photo.box);
+    return await compositeCentered(blank, design);
   } catch (error) {
     if (error instanceof Error && error.message === UNREADABLE) throw error;
     throw new Error(UNREADABLE);
   }
+}
+
+/** Artwork centred on the whole photo. Used for a flat image and for a catalog-page photo. */
+async function compositeCentered(blank: Uint8Array, design: Uint8Array) {
+  const base = sharp(blank, { failOn: "error" }).rotate();
+  const meta = await base.clone().metadata();
+  const width = meta.width;
+  const height = meta.height;
+  if (!width || !height) throw new Error(UNREADABLE);
+  const span = Math.max(1, Math.round(Math.min(width, height) * 0.58));
+  return placeArt(base, design, span, width / 2, height / 2, width, height);
+}
+
+/** Artwork on the garment, not on the empty ground around it. */
+async function compositeOnBox(blank: Uint8Array, design: Uint8Array, box: PhotoBox) {
+  const base = sharp(blank, { failOn: "error" }).rotate();
+  const meta = await base.clone().metadata();
+  const width = meta.width;
+  const height = meta.height;
+  if (!width || !height) throw new Error(UNREADABLE);
+  const anchor = artworkAnchor(box);
+  return placeArt(base, design, anchor.span, anchor.x, anchor.y, width, height);
+}
+
+async function placeArt(
+  base: sharp.Sharp,
+  design: Uint8Array,
+  span: number,
+  centerX: number,
+  centerY: number,
+  width: number,
+  height: number,
+) {
+  const art = await sharp(design, { failOn: "error" })
+    .rotate()
+    .resize(span, span, { fit: "inside" })
+    .png()
+    .toBuffer();
+  const artMeta = await sharp(art).metadata();
+  const artWidth = artMeta.width || 1;
+  const artHeight = artMeta.height || 1;
+  const left = Math.max(0, Math.min(width - artWidth, Math.round(centerX - artWidth / 2)));
+  const top = Math.max(0, Math.min(height - artHeight, Math.round(centerY - artHeight / 2)));
+  return new Uint8Array(await base.composite([{ input: art, left, top }]).png().toBuffer());
 }
 
 async function writeProductMockup(dir: string, fileName: string, bytes: Uint8Array) {

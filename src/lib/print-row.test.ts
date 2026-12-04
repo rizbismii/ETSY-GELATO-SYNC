@@ -9,21 +9,23 @@ import { writeDeskDesignImage } from "./daily-batch-desk.ts";
 import {
   editPrintRow,
   generatePrintRow,
+  printRowCheckedRows,
   printRowDeskTitle,
-  printRowSubmitRows,
   resetOlderDeskDesigns,
   resizeDeskPng,
 } from "./print-row.ts";
 import {
   MISSING_IMAGE_KEY,
-  PRINT_ROW_THEMES,
+  CLEAN_PRODUCT_PHOTO_NOTE,
+  PRINT_ROW_SEASONS,
   blankColorSwatches,
   editAsksForMockup,
   printRowDesignIds,
   printRowDesigns,
   printRowMockupName,
 } from "./print-row-designs.ts";
-import { writeTemplateImage } from "./template-image.ts";
+import { deskProductFromCatalog, readDeskProduct, saveDeskProduct } from "./desk-product.ts";
+import { readTemplateImage, writeTemplateImage } from "./template-image.ts";
 
 const png = async (width: number, height: number, red: number) =>
   new Uint8Array(
@@ -34,18 +36,19 @@ const png = async (width: number, height: number, red: number) =>
       .toBuffer(),
   );
 
-test("each theme is 16 different designs and tees keep the collar", () => {
-  assert.deepEqual([...PRINT_ROW_THEMES], ["festive", "nature", "wildlife"]);
+test("each season is 16 different designs and tees keep the collar", () => {
+  assert.deepEqual([...PRINT_ROW_SEASONS], ["christmas", "new-year", "easter", "summer", "autumn", "winter", "nature"]);
   const ids = printRowDesignIds();
-  assert.equal(ids.length, 48);
-  assert.equal(new Set(ids).size, 48);
-  for (const theme of PRINT_ROW_THEMES) {
+  assert.equal(ids.length, 112);
+  assert.equal(new Set(ids).size, 112);
+  for (const theme of PRINT_ROW_SEASONS) {
     const tees = printRowDesigns(theme, "live_tee_bloom");
     const posters = printRowDesigns(theme, "live_poster");
     assert.equal(tees.length, 16);
     assert.equal(new Set(tees.map((row) => row.prompt)).size, 16);
     assert.equal(tees.filter((row) => row.collar).length, 16);
     assert.match(tees[0].prompt, /collar print carries the brand logo/);
+    assert.match(tees[0].prompt, /No words, no letters/);
     assert.equal(posters.filter((row) => row.collar).length, 0);
     assert.doesNotMatch(posters[0].prompt, /collar/i);
     for (const row of tees) {
@@ -53,6 +56,9 @@ test("each theme is 16 different designs and tees keep the collar", () => {
       assert.match(row.id, /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/);
     }
   }
+  const voiced = printRowDesigns("christmas", "live_tee_bloom", { words: "words" });
+  assert.match(voiced[0].prompt, /Merry Christmas/);
+  assert.doesNotMatch(voiced[0].prompt, /No words, no letters/);
   assert.equal(blankColorSwatches("live_tee_bloom").length, 5);
   assert.equal(blankColorSwatches("live_hoodie_bloom").length, 8);
   assert.equal(blankColorSwatches("live_poster").length, 0);
@@ -60,12 +66,12 @@ test("each theme is 16 different designs and tees keep the collar", () => {
   assert.equal(editAsksForMockup("Please add a mockup"), true);
   assert.equal(editAsksForMockup("add a mock-up on the shirt"), true);
   assert.equal(editAsksForMockup("Make the fern larger"), false);
-  const clean = printRowSubmitRows("wildlife", "live_tee_bloom", {
-    [printRowDesigns("wildlife", "live_tee_bloom")[0].id]: { glanced: true, clean: true },
-    [printRowDesigns("wildlife", "live_tee_bloom")[1].id]: { glanced: true, clean: false },
-  });
-  assert.equal(clean.length, 1);
-  assert.equal(clean[0].collar?.label, "Fernora brand logo");
+  const christmas = printRowDesigns("christmas", "live_tee_bloom");
+  const checked = printRowCheckedRows("christmas", "live_tee_bloom", [christmas[0].id]);
+  assert.equal(checked.length, 1);
+  assert.equal(checked[0].collar?.label, "Fernora brand logo");
+  assert.equal(printRowCheckedRows("christmas", "live_tee_bloom", []).length, 0);
+  assert.equal(printRowCheckedRows("christmas", "live_tee_bloom", [christmas[3].id, "not-a-design"]).length, 1);
 });
 
 test("sharp resizes a png and does not draw one", async () => {
@@ -128,7 +134,7 @@ test("a missing image key is plain text and does not write a design", async () =
   const root = await mkdtemp(path.join(tmpdir(), "fernora-key-"));
   await writeTemplateImage("live_hoodie_bloom", await png(8, 8, 3), "png", root);
   await assert.rejects(
-    () => generatePrintRow({ theme: "festive", blankId: "live_hoodie_bloom", root, imageKeySet: false }),
+    () => generatePrintRow({ theme: "christmas", blankId: "live_hoodie_bloom", root, imageKeySet: false }),
     new RegExp(MISSING_IMAGE_KEY),
   );
   assert.equal(existsSync(path.join(root, "data", "daily-batch")), false);
@@ -136,6 +142,10 @@ test("a missing image key is plain text and does not write a design", async () =
   const page = readFileSync(new URL("../app/prints/prints-client.tsx", import.meta.url), "utf8");
   const server = readFileSync(new URL("../app/prints/page.tsx", import.meta.url), "utf8");
   assert.match(page, /MISSING_IMAGE_KEY/);
+  assert.match(page, /CLEAN_PRODUCT_PHOTO_NOTE/);
+  assert.equal(CLEAN_PRODUCT_PHOTO_NOTE, "A clean product photo gives a true mockup.");
+  assert.match(page, /No words/);
+  assert.match(page, /type="checkbox"/);
   assert.match(page, /Pollinations key/);
   assert.match(page, /<form/);
   assert.doesNotMatch(page, /Image key/);
@@ -150,12 +160,12 @@ test("an edit prompt changes the design or composites a mockup on the desk", asy
   const catalog = path.join(root, "public", "catalog");
   await mkdir(catalog, { recursive: true });
   await writeFile(path.join(catalog, "catalog-tee-bloom.jpg"), "keep-catalog");
-  const designId = printRowDesigns("festive", "live_tee_bloom")[0].id;
+  const designId = printRowDesigns("christmas", "live_tee_bloom")[0].id;
   await writeTemplateImage("live_tee_bloom", await png(40, 40, 200), "png", root);
   await writeDeskDesignImage(path.join(root, "data", "daily-batch"), designId, await png(8, 8, 20), "png");
   const mockup = await editPrintRow({
     id: designId,
-    theme: "festive",
+    theme: "christmas",
     blankId: "live_tee_bloom",
     prompt: "add a mockup",
     root,
@@ -170,7 +180,7 @@ test("an edit prompt changes the design or composites a mockup on the desk", asy
   const product = await png(40, 40, 200);
   const edited = await editPrintRow({
     id: designId,
-    theme: "festive",
+    theme: "christmas",
     blankId: "live_tee_bloom",
     prompt: "  Larger fern, more cream.  ",
     root,
@@ -233,4 +243,37 @@ test("the first load clears older desk copies once and leaves the live catalog",
   assert.match(client, /Zoom/);
   assert.doesNotMatch(client, /ffmpeg|mp4|webm/i);
   assert.doesNotMatch(page, /publish\.json/);
+});
+
+test("a new product image replaces older dropdown products and leaves the catalog", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "fernora-desk-product-"));
+  const catalog = path.join(root, "public", "catalog");
+  await mkdir(catalog, { recursive: true });
+  await writeFile(path.join(catalog, "print-tee-bloom.png"), "keep-catalog");
+  const hoodie = deskProductFromCatalog({
+    blueprintId: 66,
+    title: "Zip hoodie",
+    brand: "Gildan",
+    model: "18600",
+  });
+  assert.equal(hoodie.id, "live_hoodie_bloom");
+  await saveDeskProduct(hoodie, root);
+  await writeTemplateImage(hoodie.id, await png(8, 8, 4), "png", root);
+  const sleeve = deskProductFromCatalog({
+    blueprintId: 80,
+    title: "Unisex Ultra Cotton Long Sleeve Tee",
+    brand: "Gildan",
+    model: "2400",
+  });
+  assert.equal(sleeve.id, "blueprint_80");
+  assert.equal(sleeve.product, "Gildan 2400");
+  await writeTemplateImage(sleeve.id, await png(8, 8, 5), "png", root);
+  await saveDeskProduct(sleeve, root);
+  const current = await readDeskProduct(root);
+  assert.equal(current?.id, "blueprint_80");
+  assert.equal(current?.name, "Unisex Ultra Cotton Long Sleeve Tee");
+  assert.equal(await readTemplateImage(hoodie.id, root), null);
+  assert.equal((await readTemplateImage(sleeve.id, root))?.bytes.byteLength > 0, true);
+  assert.equal(await readFile(path.join(catalog, "print-tee-bloom.png"), "utf8"), "keep-catalog");
+  assert.equal(existsSync(path.join(root, "public", "catalog", "blueprint_80.png")), false);
 });

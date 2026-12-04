@@ -4,37 +4,47 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Loader2, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { FERNORA_COLLAR_PRINT } from "@/lib/daily-batch";
 import {
-  FERNORA_COLLAR_PRINT,
-  SOLD_PRINTIFY_TEMPLATES,
-  designsToSave,
-  markClean,
-  markGlanced,
-  type ReviewMark,
-} from "@/lib/daily-batch";
-import {
+  CLEAN_PRODUCT_PHOTO_NOTE,
   MISSING_IMAGE_KEY,
-  PRINT_ROW_THEMES,
+  PRINT_ROW_SEASONS,
   PRINT_ROW_THEME_META,
   blankColorSwatches,
   blankNotice,
   printRowDesigns,
+  type PrintRowBlank,
   type PrintRowTheme,
+  type PrintRowWords,
 } from "@/lib/print-row-designs";
+
+type DeskProduct = PrintRowBlank & { blueprintId: number };
+
+type CatalogHit = {
+  blueprintId: number;
+  title: string;
+  brand: string;
+  model: string;
+};
+
+type Quote = {
+  description?: string;
+  printingLabel?: string | null;
+  shippingLabel?: string | null;
+  note?: string | null;
+};
 
 type DeskStatus = {
   images: Record<string, boolean>;
   mockups: Record<string, boolean>;
   productImages: Record<string, boolean>;
+  product?: DeskProduct | null;
+  catalogPage?: boolean;
 };
 
 const emptyDesk: DeskStatus = {
@@ -43,15 +53,27 @@ const emptyDesk: DeskStatus = {
   productImages: {},
 };
 
+function catalogLabel(hit: CatalogHit) {
+  const product = [hit.brand, hit.model].filter(Boolean).join(" ");
+  return product ? `${hit.title} · ${product}` : hit.title;
+}
+
 export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boolean }) {
-  const [blankId, setBlankId] = useState("live_tee_bloom");
-  const [theme, setTheme] = useState<PrintRowTheme>("festive");
+  const [blankId, setBlankId] = useState("");
+  const [products, setProducts] = useState<DeskProduct[]>([]);
+  const [theme, setTheme] = useState<PrintRowTheme>("christmas");
+  const [words, setWords] = useState<PrintRowWords>("none");
   const [colorUid, setColorUid] = useState("white");
   const [desk, setDesk] = useState<DeskStatus>(emptyDesk);
+  const [catalogPage, setCatalogPage] = useState(false);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<CatalogHit[]>([]);
+  const [searchNote, setSearchNote] = useState<string | null>(null);
+  const [picked, setPicked] = useState<CatalogHit | null>(null);
   const [key, setKey] = useState("");
   const [keySet, setKeySet] = useState(pollinationsKeySet);
-  const [reviews, setReviews] = useState<Record<string, ReviewMark>>({});
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [editFor, setEditFor] = useState<string | null>(null);
   const [editText, setEditText] = useState<Record<string, string>>({});
   const [zoomId, setZoomId] = useState<string | null>(null);
@@ -60,16 +82,20 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
   const [stamp, setStamp] = useState(0);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const blank = SOLD_PRINTIFY_TEMPLATES.find((row) => row.id === blankId) || SOLD_PRINTIFY_TEMPLATES[0];
-  const designs = useMemo(() => printRowDesigns(theme, blank.id), [theme, blank.id]);
-  const colors = useMemo(() => blankColorSwatches(blank.id), [blank.id]);
+  const blank = products.find((row) => row.id === blankId) || products[0] || null;
+  const designs = useMemo(
+    () => printRowDesigns(theme, blank?.id || "live_poster", { words, blank: blank || undefined }),
+    [theme, blank, words],
+  );
+  const colors = useMemo(() => blankColorSwatches(blank?.id || ""), [blank?.id]);
   const color = colors.find((row) => row.uid === colorUid) || colors[0] || null;
-  const clean = useMemo(() => designsToSave(designs, reviews), [designs, reviews]);
-  const hasProduct = Boolean(desk.productImages[blank.id]);
+  const chosen = designs.filter((design) => checked[design.id]);
+  const hasProduct = Boolean(blank && desk.productImages[blank.id]);
+  const pickedLabel = picked ? catalogLabel(picked) : "";
 
   useEffect(() => {
     setColorUid(colors[0]?.uid || "");
-  }, [blank.id, colors]);
+  }, [blank?.id, colors]);
 
   useEffect(() => {
     void api<DeskStatus & { pollinationsKeySet: boolean }>("/api/prints/row")
@@ -79,30 +105,91 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
           mockups: result.mockups || {},
           productImages: result.productImages || {},
         });
+        setProducts(result.product ? [result.product] : []);
+        setBlankId(result.product?.id || "");
+        setCatalogPage(Boolean(result.catalogPage));
         setKeySet(result.pollinationsKeySet);
       })
       .catch((error: Error) => setFormError(error.message));
   }, [stamp]);
 
+  useEffect(() => {
+    if (!blank) {
+      setQuote(null);
+      return;
+    }
+    let cancel = false;
+    void api<Quote>(`/api/prints/row/quote?id=${encodeURIComponent(blank.id)}`)
+      .then((result) => {
+        if (!cancel) setQuote(result);
+      })
+      .catch((error: Error) => {
+        if (!cancel) setQuote({ note: error.message });
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [blank?.id, stamp]);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2 || q === pickedLabel) {
+      setHits([]);
+      if (q.length < 2) setSearchNote(null);
+      return;
+    }
+    let cancel = false;
+    const handle = setTimeout(() => {
+      void api<{ products: CatalogHit[]; note: string | null }>(`/api/prints/row/catalog?q=${encodeURIComponent(q)}`)
+        .then((result) => {
+          if (cancel) return;
+          setHits(result.products || []);
+          setSearchNote(result.note);
+        })
+        .catch((error: Error) => {
+          if (cancel) return;
+          setHits([]);
+          setSearchNote(error.message);
+        });
+    }, 250);
+    return () => {
+      cancel = true;
+      clearTimeout(handle);
+    };
+  }, [query, pickedLabel]);
+
   function picture(id: string, kind: "design" | "mockup") {
-    const blankQuery = kind === "mockup" ? `&blankId=${encodeURIComponent(blank.id)}` : "";
+    const blankQuery = kind === "mockup" && blank ? `&blankId=${encodeURIComponent(blank.id)}` : "";
     return `/api/prints/row/image?id=${encodeURIComponent(id)}&kind=${kind}${blankQuery}&v=${stamp}`;
   }
 
   async function onUpload(file: File) {
+    if (!picked) {
+      setFormError("Choose a Printify product, then add its image.");
+      return;
+    }
     setBusy("upload");
     setFormError(null);
     try {
       const form = new FormData();
-      form.set("templateId", blank.id);
+      form.set("blueprintId", String(picked.blueprintId));
+      form.set("title", picked.title);
+      form.set("brand", picked.brand);
+      form.set("model", picked.model);
       form.set("file", file);
-      const response = await fetch("/api/prints/daily/template-image", { method: "POST", body: form });
-      const json = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(json.error || "Upload failed");
+      const response = await fetch("/api/prints/row/product", { method: "POST", body: form });
+      const json = (await response.json()) as { error?: string; product?: DeskProduct; catalogPage?: boolean };
+      if (!response.ok || !json.product) throw new Error(json.error || "Upload failed");
+      setProducts([json.product]);
+      setBlankId(json.product.id);
+      setCatalogPage(Boolean(json.catalogPage));
       setDesk((current) => ({
         ...current,
-        productImages: { ...current.productImages, [blank.id]: true },
+        productImages: { [json.product!.id]: true },
       }));
+      setQuery("");
+      setPicked(null);
+      setHits([]);
       setStamp(Date.now());
       toast.success("Product image saved on this desk");
     } catch (error) {
@@ -116,6 +203,7 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
 
   async function onGenerate(event: FormEvent) {
     event.preventDefault();
+    if (!blank || !hasProduct) return;
     setBusy("generate");
     setFormError(null);
     try {
@@ -124,6 +212,7 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
         body: JSON.stringify({
           action: "generate",
           theme,
+          words,
           blankId: blank.id,
           ...(key.trim() ? { pollinationsApiKey: key.trim() } : {}),
         }),
@@ -147,6 +236,7 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
   }
 
   async function onEdit(id: string) {
+    if (!blank) return;
     const prompt = (editText[id] || "").trim();
     setBusy("edit");
     setFormError(null);
@@ -194,13 +284,23 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
   }
 
   async function onSubmit() {
-    if (!clean.length) return;
+    if (!chosen.length) return;
+    if (!blank || !hasProduct) {
+      setFormError("Upload a product image first");
+      return;
+    }
     setBusy("submit");
     setFormError(null);
     try {
       const result = await api<{ created: string[]; left: string[] }>("/api/prints/row", {
         method: "POST",
-        body: JSON.stringify({ action: "submit", theme, blankId: blank.id, reviews }),
+        body: JSON.stringify({
+          action: "submit",
+          theme,
+          words,
+          blankId: blank.id,
+          checked: chosen.map((design) => design.id),
+        }),
       });
       const made = result.created?.length || 0;
       const left = result.left?.length || 0;
@@ -232,8 +332,8 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
         <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Pressroom</p>
         <h1 className="font-heading text-4xl">Prints</h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-          Upload a product image, pick festive, nature, or wildlife, and generate 16 designs. They
-          stay on this desk. Nothing is published from this form.
+          Upload a product image, pick Christmas, New Year, Easter, summer, autumn, winter, or nature, and
+          generate 16 designs. They stay on this desk. Nothing is published from this form.
         </p>
       </div>
 
@@ -263,47 +363,39 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
         </div>
 
         <div>
-          <Label htmlFor="blank">Blank</Label>
-          <select
-            id="blank"
-            value={blank.id}
-            onChange={(event) => setBlankId(event.target.value)}
-            className="mt-1 h-9 w-full max-w-md rounded-md border border-border bg-background px-2 text-sm"
-          >
-            {SOLD_PRINTIFY_TEMPLATES.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name} · {row.product}
-              </option>
-            ))}
-          </select>
-          <p role="status" className="mt-2 text-sm">
-            {blankNotice(blank)}
-          </p>
+          <Label htmlFor="printify-product">Printify product</Label>
+          <Input
+            id="printify-product"
+            value={query}
+            autoComplete="off"
+            placeholder="Search the Printify catalog"
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setPicked(null);
+            }}
+          />
+          {searchNote ? <p className="mt-2 text-sm">{searchNote}</p> : null}
+          {hits.length ? (
+            <ul className="mt-2 max-h-48 space-y-1 overflow-auto rounded-md border border-border p-1">
+              {hits.map((hit) => (
+                <li key={hit.blueprintId}>
+                  <button
+                    type="button"
+                    className="w-full rounded px-2 py-1 text-left text-sm hover:bg-muted"
+                    onClick={() => {
+                      setPicked(hit);
+                      setQuery(catalogLabel(hit));
+                      setHits([]);
+                    }}
+                  >
+                    {catalogLabel(hit)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {picked ? <p className="mt-2 text-sm">{pickedLabel} is ready for a product image.</p> : null}
         </div>
-
-        <fieldset>
-          <legend className="text-sm font-medium">Theme</legend>
-          <div role="radiogroup" aria-label="Theme" className="mt-2 flex flex-wrap gap-2">
-            {PRINT_ROW_THEMES.map((item) => (
-              <label
-                key={item}
-                className={`inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${
-                  item === theme ? "border-foreground bg-background" : "border-border"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="theme"
-                  value={item}
-                  checked={item === theme}
-                  onChange={() => setTheme(item)}
-                />
-                {PRINT_ROW_THEME_META[item].label}
-              </label>
-            ))}
-          </div>
-          <p className="mt-2 text-xs text-muted-foreground">{PRINT_ROW_THEME_META[theme].note}</p>
-        </fieldset>
 
         <div className="flex flex-wrap items-center gap-3">
           <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
@@ -322,7 +414,43 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
           </Label>
           <p className="text-xs text-muted-foreground">Desk copy only. The shop catalog is left as it is.</p>
         </div>
-        {hasProduct ? (
+
+        <div>
+          <Label htmlFor="blank">Product</Label>
+          <select
+            id="blank"
+            value={blank?.id || ""}
+            onChange={(event) => setBlankId(event.target.value)}
+            className="mt-1 h-9 w-full max-w-md rounded-md border border-border bg-background px-2 text-sm"
+          >
+            {products.length ? (
+              products.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.name} · {row.product}
+                </option>
+              ))
+            ) : (
+              <option value="">Add a product image</option>
+            )}
+          </select>
+          {blank ? (
+            <p role="status" className="mt-2 text-sm">
+              {blankNotice(blank)}
+            </p>
+          ) : (
+            <p role="status" className="mt-2 text-sm">
+              Add a product image to put that product in the list.
+            </p>
+          )}
+          {quote?.printingLabel ? <p className="mt-1 text-sm">{quote.printingLabel}</p> : null}
+          {quote?.shippingLabel ? <p className="mt-1 text-sm">{quote.shippingLabel}</p> : null}
+          {quote?.note ? <p className="mt-1 text-sm">{quote.note}</p> : null}
+          {quote?.description ? (
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">{quote.description}</p>
+          ) : null}
+        </div>
+
+        {hasProduct && blank ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={`/api/prints/daily/template-image?id=${encodeURIComponent(blank.id)}&v=${stamp}`}
@@ -332,6 +460,41 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
         ) : (
           <p className="text-sm text-muted-foreground">The product image for this blank is not on the desk yet.</p>
         )}
+
+        <div>
+          <Label htmlFor="season">Season</Label>
+          <select
+            id="season"
+            value={theme}
+            onChange={(event) => setTheme(event.target.value as PrintRowTheme)}
+            className="mt-1 h-9 w-full max-w-md rounded-md border border-border bg-background px-2 text-sm"
+          >
+            {PRINT_ROW_SEASONS.map((item) => (
+              <option key={item} value={item}>
+                {PRINT_ROW_THEME_META[item].label}
+              </option>
+            ))}
+          </select>
+          <p className="mt-2 text-xs text-muted-foreground">{PRINT_ROW_THEME_META[theme].note}</p>
+        </div>
+
+        <fieldset>
+          <legend className="text-sm font-medium">Lettering</legend>
+          <div role="radiogroup" aria-label="Lettering" className="mt-2 flex flex-wrap gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
+              <input type="radio" name="lettering" value="none" checked={words === "none"} onChange={() => setWords("none")} />
+              No words
+            </label>
+            <label
+              className={`inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${
+                words === "words" ? "border-foreground bg-background" : "border-border"
+              }`}
+            >
+              <input type="radio" name="lettering" value="words" checked={words === "words"} onChange={() => setWords("words")} />
+              Words
+            </label>
+          </div>
+        </fieldset>
 
         <div>
           <p className="text-sm font-medium">Colours</p>
@@ -358,7 +521,7 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
           )}
         </div>
 
-        {blank.collar ? (
+        {blank?.collar ? (
           <div className="flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -374,13 +537,13 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
         ) : null}
 
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={busy !== null}>
+          <Button type="submit" disabled={busy !== null || !hasProduct}>
             {busy === "generate" ? <Loader2 className="animate-spin" /> : null}
             Generate
           </Button>
           <p className="max-w-xl text-xs leading-5 text-muted-foreground">
-            Generate asks Pollinations for 16 designs. Sharp only resizes each one, composites it onto
-            this product image, and saves the PNGs on this desk. It does not draw the artwork.
+            Generate asks Pollinations for 16 designs. Sharp composites each one onto the garment in this
+            product photo and saves the PNGs on this desk. It does not draw the artwork.
           </p>
         </div>
       </form>
@@ -415,6 +578,20 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
                     <p className="text-xs text-muted-foreground">{design.subject}</p>
                   </div>
                 )}
+                {catalogPage ? (
+                  <p className="text-[11px] leading-4 text-muted-foreground">{CLEAN_PRODUCT_PHOTO_NOTE}</p>
+                ) : null}
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(checked[design.id])}
+                    aria-label={`Submit ${design.title}`}
+                    onChange={(event) =>
+                      setChecked((current) => ({ ...current, [design.id]: event.target.checked }))
+                    }
+                  />
+                  Submit this design
+                </label>
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" size="sm" variant="outline" disabled={!ready} onClick={() => openZoom(design.id)}>
                     Zoom
@@ -431,6 +608,14 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
                 </div>
                 {editFor === design.id ? (
                   <div className="space-y-2">
+                    {ready ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={picture(design.id, shown)}
+                        alt=""
+                        className="aspect-square w-full rounded-md border border-border object-contain"
+                      />
+                    ) : null}
                     <Textarea
                       aria-label={`Edit prompt for ${design.title}`}
                       rows={3}
@@ -461,57 +646,14 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
       </div>
 
       <div className="space-y-3">
-        <Button
-          type="button"
-          variant="outline"
-          aria-expanded={reviewOpen}
-          onClick={() => setReviewOpen((open) => !open)}
-        >
-          Review and submit
+        <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
+          Submit sends only the checked designs. Each one is a new unpublished product titled Desk · . It does
+          not publish, and it does not change Etsy or Shopify.
+        </p>
+        <Button type="button" onClick={() => void onSubmit()} disabled={busy !== null || chosen.length === 0}>
+          {busy === "submit" ? <Loader2 className="animate-spin" /> : null}
+          Submit {chosen.length} to Printify
         </Button>
-        {reviewOpen ? (
-          <div className="space-y-3 rounded-xl border border-border p-4">
-            <p className="text-sm leading-6 text-muted-foreground">
-              Submit sends only designs you glanced and marked clean. Each one is a new unpublished
-              product titled Desk · . It does not publish, and it does not change Etsy or Shopify.
-            </p>
-            <ul className="space-y-2">
-              {designs.map((design) => {
-                const mark = reviews[design.id] || { glanced: false, clean: false };
-                return (
-                  <li key={design.id} className="flex flex-col gap-2 border-b border-border/60 pb-2 sm:flex-row sm:items-center">
-                    <span className="text-sm sm:min-w-40 sm:flex-1">{design.title}</span>
-                    <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={mark.glanced ? "secondary" : "outline"}
-                      aria-pressed={mark.glanced}
-                      onClick={() => setReviews((current) => markGlanced(current, design.id, !mark.glanced))}
-                    >
-                      {mark.glanced ? "Glanced" : "Glance"}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={mark.clean ? "default" : "outline"}
-                      aria-pressed={mark.clean}
-                      disabled={!mark.glanced}
-                      onClick={() => setReviews((current) => markClean(current, design.id, !mark.clean))}
-                    >
-                      {mark.clean ? "Clean" : "Mark clean"}
-                    </Button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-            <Button type="button" onClick={() => void onSubmit()} disabled={busy !== null || clean.length === 0}>
-              {busy === "submit" ? <Loader2 className="animate-spin" /> : null}
-              Submit {clean.length} clean to Printify
-            </Button>
-          </div>
-        ) : null}
       </div>
 
       <Dialog
