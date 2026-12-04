@@ -1,4 +1,5 @@
 import { getCredentials, patchCredentials } from "@/lib/credentials";
+import { DESK_PAGE_INSTEAD_OF_DATA } from "@/lib/desk-json";
 import { readDeskProduct } from "@/lib/desk-product";
 import { submitCleanDesigns } from "@/lib/desk-submit";
 import {
@@ -19,9 +20,16 @@ function checkedFrom(value: unknown) {
 }
 
 export async function GET() {
-  const creds = await getCredentials();
-  const desk = await readPrintRowDesk();
-  return Response.json({ ok: true, pollinationsKeySet: Boolean(creds.pollinationsApiKey), ...desk });
+  try {
+    const creds = await getCredentials();
+    const desk = await readPrintRowDesk();
+    return Response.json({ ok: true, pollinationsKeySet: Boolean(creds.pollinationsApiKey), ...desk });
+  } catch {
+    return Response.json(
+      { ok: false, error: DESK_PAGE_INSTEAD_OF_DATA, pollinationsKeySet: false, images: {}, mockups: {}, productImages: {} },
+      { status: 500 },
+    );
+  }
 }
 
 export async function POST(request: Request) {

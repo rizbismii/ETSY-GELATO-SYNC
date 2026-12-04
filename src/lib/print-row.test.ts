@@ -24,6 +24,8 @@ import {
   printRowDesigns,
   printRowMockupName,
 } from "./print-row-designs.ts";
+import { catalogLabel, resolveUploadedProduct } from "./catalog-match.ts";
+import { DESK_PAGE_INSTEAD_OF_DATA, parseDeskJson } from "./desk-json.ts";
 import { deskProductFromCatalog, readDeskProduct, saveDeskProduct } from "./desk-product.ts";
 import { readTemplateImage, writeTemplateImage } from "./template-image.ts";
 
@@ -276,4 +278,55 @@ test("a new product image replaces older dropdown products and leaves the catalo
   assert.equal((await readTemplateImage(sleeve.id, root))?.bytes.byteLength > 0, true);
   assert.equal(await readFile(path.join(catalog, "print-tee-bloom.png"), "utf8"), "keep-catalog");
   assert.equal(existsSync(path.join(root, "public", "catalog", "blueprint_80.png")), false);
+});
+
+test("a catalog screenshot name fills the product and an HTML answer stays a sentence", async () => {
+  const gildan = {
+    blueprintId: 80,
+    title: "Unisex Ultra Cotton Long Sleeve Tee",
+    brand: "Gildan",
+    model: "2400",
+  };
+  const decision = resolveUploadedProduct({
+    text: "Unisex Ultra Cotton Long Sleeve Tee\nGildan 2400\nDTG from USD 12.83",
+    products: [gildan, { blueprintId: 6, title: "Unisex Heavy Cotton Tee", brand: "Gildan", model: "5000" }],
+    unavailable: false,
+  });
+  assert.equal(decision.reason, "match");
+  assert.equal(catalogLabel(decision.hit || gildan), "Unisex Ultra Cotton Long Sleeve Tee · Gildan 2400");
+  assert.equal(resolveUploadedProduct({ text: "no readable name", products: [gildan], unavailable: false }).reason, "none");
+  assert.throws(() => parseDeskJson("<!DOCTYPE html>"), new RegExp(DESK_PAGE_INSTEAD_OF_DATA));
+  assert.doesNotMatch(DESK_PAGE_INSTEAD_OF_DATA, /DOCTYPE|pollinations/i);
+
+  const root = await mkdtemp(path.join(tmpdir(), "fernora-screenshot-"));
+  const catalog = path.join(root, "public", "catalog");
+  await mkdir(catalog, { recursive: true });
+  await writeFile(path.join(catalog, "print-tee-bloom.png"), "keep-catalog");
+  const product = deskProductFromCatalog(decision.hit || gildan);
+  await writeTemplateImage(product.id, await png(8, 8, 7), "png", root);
+  await saveDeskProduct(product, root);
+  assert.equal((await readDeskProduct(root))?.name, "Unisex Ultra Cotton Long Sleeve Tee");
+  assert.equal(await readFile(path.join(catalog, "print-tee-bloom.png"), "utf8"), "keep-catalog");
+  assert.equal(existsSync(path.join(root, "public", "catalog", `${product.id}.png`)), false);
+
+  const client = readFileSync(new URL("../app/prints/prints-client.tsx", import.meta.url), "utf8");
+  const productRoute = readFileSync(new URL("../app/api/prints/row/product/route.ts", import.meta.url), "utf8");
+  const catalogRoute = readFileSync(new URL("../app/api/prints/row/catalog/route.ts", import.meta.url), "utf8");
+  const quoteRoute = readFileSync(new URL("../app/api/prints/row/quote/route.ts", import.meta.url), "utf8");
+  const rowRoute = readFileSync(new URL("../app/api/prints/row/route.ts", import.meta.url), "utf8");
+  assert.match(client, /parseDeskJson/);
+  assert.match(client, /productionLabel/);
+  assert.match(client, /quote\?\.colors/);
+  assert.doesNotMatch(client, /Choose a Printify product, then add its image/);
+  assert.doesNotMatch(client, /pollinationsApiKey:\s*creds/);
+  assert.match(productRoute, /readCatalogImageText/);
+  assert.match(productRoute, /Response\.json/);
+  assert.doesNotMatch(productRoute, /public\/catalog/);
+  assert.doesNotMatch(productRoute, /pollinationsApiKey|etsy|shopify|publish/i);
+  assert.match(catalogRoute, /Response\.json/);
+  assert.match(quoteRoute, /productionLabel/);
+  assert.doesNotMatch(quoteRoute, /Shipping to New Zealand/);
+  assert.match(rowRoute, /pollinationsKeySet: Boolean\(creds\.pollinationsApiKey\)/);
+  assert.doesNotMatch(rowRoute, /pollinationsApiKey:\s*creds\.pollinationsApiKey/);
+  assert.match(rowRoute, /Desk · |printRowDeskTitle|submitCleanDesigns/);
 });
