@@ -211,11 +211,11 @@ test("Catalog dropdown order is All, Quotes, Botanical, Scenic, Home décor, Ori
     readFileSync(new URL("../app/prints/page.tsx", import.meta.url), "utf8"),
     readFileSync(new URL("../app/prints/prints-client.tsx", import.meta.url), "utf8"),
   ].join("\n");
-  assert.match(prints, /Save prompt/);
-  assert.match(prints, /Add print template/);
-  assert.match(prints, /Replace image/);
-  assert.match(prints, /Push official catalog file/);
-  assert.match(prints, /Shared colours for this and upcoming products/);
+  assert.match(prints, /Upload a product image/);
+  assert.match(prints, /Generate/);
+  assert.match(prints, /Edit AI image/);
+  assert.match(prints, /overflow-x-auto/);
+  assert.match(prints, /festive, nature, or wildlife/);
   assert.match(readFileSync(new URL("../components/app-shell.tsx", import.meta.url), "utf8"), /\/prints/);
   assert.doesNotMatch(listings, /lg:h-full/);
   assert.doesNotMatch(listings, /After ads/);

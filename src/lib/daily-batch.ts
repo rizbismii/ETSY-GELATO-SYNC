@@ -491,8 +491,8 @@ export function applyPromptMap(rows: PreparedDesign[], prompts: unknown) {
 }
 
 /** Push set: glanced and marked clean, and still in the batch being reviewed. */
-export function designsToSave(
-  rows: PreparedDesign[],
+export function designsToSave<T extends { id: string }>(
+  rows: readonly T[],
   reviews: Record<string, { glanced?: boolean; clean?: boolean } | undefined>,
 ) {
   return rows.filter((row) => reviews[row.id]?.glanced === true && reviews[row.id]?.clean === true);

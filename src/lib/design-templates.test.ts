@@ -27,13 +27,12 @@ test("a selected template names itself, and each design on its own blank does to
   );
   assert.match(CODED_BLANK_LIMIT_NOTE, /blanks already coded/);
   assert.match(CODED_BLANK_LIMIT_NOTE, /will not appear until it is in that list/);
-  const batch = readFileSync(new URL("../app/prints/daily-batch.tsx", import.meta.url), "utf8");
-  assert.match(batch, /useState<DailyLettering\["mode"\]>\("none"\)/);
-  assert.match(batch, /role="status"/);
-  assert.match(batch, /printifyTemplateNotice\(template\)/);
-  const select = batch.slice(batch.indexOf('id="printify-template"'), batch.indexOf("</select>"));
+  const page = readFileSync(new URL("../app/prints/prints-client.tsx", import.meta.url), "utf8");
+  assert.match(page, /role="status"/);
+  assert.match(page, /blankNotice\(blank\)/);
+  const select = page.slice(page.indexOf('id="blank"'), page.indexOf("</select>"));
   assert.equal(select.includes("onSubmit"), false);
-  assert.match(select, /setTemplateId\(event\.target\.value\)/);
+  assert.match(select, /setBlankId\(event\.target\.value\)/);
 });
 
 test("Gildan 2400 is listed when the catalog shows it, and a new shop blueprint can be selected", () => {

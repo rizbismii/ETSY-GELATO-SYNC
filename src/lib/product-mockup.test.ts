@@ -87,8 +87,9 @@ test("product mockup plan refuses without both images and does not publish", asy
 
   const source = readFileSync(new URL("./product-mockup.ts", import.meta.url), "utf8");
   const route = readFileSync(new URL("../app/api/prints/daily/mockup/route.ts", import.meta.url), "utf8");
-  const batch = readFileSync(new URL("../app/prints/daily-batch.tsx", import.meta.url), "utf8");
-  for (const file of [source, route]) {
+  const page = readFileSync(new URL("../app/prints/prints-client.tsx", import.meta.url), "utf8");
+  const row = readFileSync(new URL("./print-row.ts", import.meta.url), "utf8");
+  for (const file of [source, route, row]) {
     assert.match(file, /publish: false/);
     assert.doesNotMatch(file, /from ["']@\/lib\/(printify|etsy|shopify|credentials|desk-credentials|meta-ads)/);
     assert.doesNotMatch(file, /from ["']\.\/(printify|etsy|shopify|credentials|desk-credentials|meta-ads)/);
@@ -101,10 +102,10 @@ test("product mockup plan refuses without both images and does not publish", asy
   }
   assert.match(source, /sharp/);
   assert.match(route, /publish: false/);
-  assert.match(batch, /Make product mockup/);
-  assert.match(batch, /\/api\/prints\/daily\/mockup/);
-  assert.match(batch, /productMockupHoldReason/);
-  assert.match(batch, /hold !== null/);
+  assert.match(row, /compositeProductMockup/);
+  assert.match(page, /add a mockup/i);
+  assert.doesNotMatch(page, /Add a design image first/);
+  assert.doesNotMatch(page, /No desk image yet/);
 });
 
 test("product mockup uses a catalog product photo when the template has no desk upload", async () => {

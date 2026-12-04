@@ -1,11 +1,20 @@
-import { prepareDailyBatch, deskDesignTitle, type PreparedDesign } from "@/lib/daily-batch";
+import { prepareDailyBatch, deskDesignTitle } from "@/lib/daily-batch";
 import { deskBatchDirectory, findDeskDesignImage } from "@/lib/daily-batch-desk";
+import { printRowDesignIds } from "@/lib/print-row-designs";
 import { createUnpublishedPrintifyDesign } from "@/lib/printify";
 
+type SubmitRow = {
+  id: string;
+  title: string;
+  themeLabel: string;
+  blankId: string;
+  prompt: string;
+};
+
 /** Send glanced, clean designs to Printify as new unpublished products. */
-export async function submitCleanDesigns(rows: PreparedDesign[]) {
+export async function submitCleanDesigns(rows: SubmitRow[]) {
   if (!rows.length) throw new Error("Glance a design and mark it clean before submitting");
-  const known = new Set(prepareDailyBatch().map((row) => row.id));
+  const known = new Set([...prepareDailyBatch().map((row) => row.id), ...printRowDesignIds()]);
   const missing = rows.filter((row) => !known.has(row.id));
   if (missing.length) throw new Error("Unknown design");
   const dir = deskBatchDirectory();
