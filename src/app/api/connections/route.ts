@@ -143,6 +143,7 @@ export async function DELETE() {
   await saveCredentials({
     gelatoApiKey: current.gelatoApiKey,
     openaiApiKey: current.openaiApiKey,
+    pollinationsApiKey: current.pollinationsApiKey,
     etsy: current.etsy
       ? { apiKey: current.etsy.apiKey, sharedSecret: current.etsy.sharedSecret }
       : undefined,

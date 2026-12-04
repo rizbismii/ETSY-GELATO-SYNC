@@ -21,6 +21,7 @@ import {
   editAsksForMockup,
   printRowDesignIds,
   printRowDesigns,
+  printRowMockupName,
 } from "./print-row-designs.ts";
 import { writeTemplateImage } from "./template-image.ts";
 
@@ -75,7 +76,9 @@ test("sharp resizes a png and does not draw one", async () => {
   assert.equal(meta.height, 512);
   const source = readFileSync(new URL("./print-row.ts", import.meta.url), "utf8");
   assert.match(source, /sharp\(/);
-  assert.match(source, /gpt-image-1|generatePrintTemplate/);
+  assert.match(source, /compositeProductMockup/);
+  assert.match(source, /pollinations-image/);
+  assert.doesNotMatch(source, /api\.openai\.com|gpt-image|generatePrintTemplate/);
   assert.doesNotMatch(source, /ffmpeg|mp4|webm|createVideo/i);
   assert.doesNotMatch(source, /from ["']\.\/printify/);
   assert.doesNotMatch(source, /from ["']@\/lib\/(printify|etsy|shopify)/);
@@ -96,7 +99,7 @@ test("generate saves 16 desk pngs from the image model and leaves the catalog", 
     root,
     draw: async (prompt, reference) => {
       prompts.push(prompt);
-      assert.equal(reference.byteLength, blank.byteLength);
+      assert.equal(reference, undefined);
       return png(8, 8, 80);
     },
   });
@@ -110,6 +113,15 @@ test("generate saves 16 desk pngs from the image model and leaves the catalog", 
   const meta = await sharp(await readFile(saved)).metadata();
   assert.equal(meta.width, 1024);
   assert.equal(meta.format, "png");
+  const mockup = await sharp(
+    await readFile(path.join(root, "data", "daily-batch", printRowMockupName(result.saved[0], "live_tee_bloom"))),
+  )
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  assert.equal(mockup.info.width, 8);
+  assert.equal(mockup.data[0], 9);
+  const center = (4 * mockup.info.width + 4) * mockup.info.channels;
+  assert.equal(mockup.data[center], 80);
 });
 
 test("a missing image key is plain text and does not write a design", async () => {
@@ -120,12 +132,17 @@ test("a missing image key is plain text and does not write a design", async () =
     new RegExp(MISSING_IMAGE_KEY),
   );
   assert.equal(existsSync(path.join(root, "data", "daily-batch")), false);
-  assert.equal(MISSING_IMAGE_KEY, "Save an OpenAI image key on this page to generate print templates");
+  assert.equal(MISSING_IMAGE_KEY, "Save a Pollinations key on this page to generate the 16 designs");
   const page = readFileSync(new URL("../app/prints/prints-client.tsx", import.meta.url), "utf8");
+  const server = readFileSync(new URL("../app/prints/page.tsx", import.meta.url), "utf8");
   assert.match(page, /MISSING_IMAGE_KEY/);
+  assert.match(page, /Pollinations key/);
   assert.match(page, /<form/);
+  assert.doesNotMatch(page, /Image key/);
+  assert.doesNotMatch(page, /openai/i);
+  assert.doesNotMatch(server, /openai/i);
   assert.doesNotMatch(page, /if \(!keySet\) return/);
-  assert.doesNotMatch(page, /if \(!openaiKeySet\) return/);
+  assert.doesNotMatch(page, /if \(!pollinationsKeySet\) return/);
 });
 
 test("an edit prompt changes the design or composites a mockup on the desk", async () => {
@@ -150,14 +167,17 @@ test("an edit prompt changes the design or composites a mockup on the desk", asy
   assert.equal(existsSync(path.join(root, "public", "daily-batch", mockup.file)), false);
   assert.equal(await readFile(path.join(catalog, "catalog-tee-bloom.jpg"), "utf8"), "keep-catalog");
   let seen = "";
+  const product = await png(40, 40, 200);
   const edited = await editPrintRow({
     id: designId,
     theme: "festive",
     blankId: "live_tee_bloom",
     prompt: "  Larger fern, more cream.  ",
     root,
-    draw: async (prompt) => {
+    draw: async (prompt, reference) => {
       seen = prompt;
+      assert.ok(reference);
+      assert.notEqual(reference.byteLength, product.byteLength);
       return png(6, 6, 70);
     },
   });
@@ -166,6 +186,15 @@ test("an edit prompt changes the design or composites a mockup on the desk", asy
   assert.equal(seen, "Larger fern, more cream.");
   const meta = await sharp(await readFile(path.join(root, "data", "daily-batch", `${designId}.png`))).metadata();
   assert.equal(meta.width, 1024);
+  const composited = await sharp(
+    await readFile(path.join(root, "data", "daily-batch", printRowMockupName(designId, "live_tee_bloom"))),
+  )
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  assert.equal(composited.info.width, 40);
+  assert.equal(composited.data[0], 200);
+  const middle = (20 * composited.info.width + 20) * composited.info.channels;
+  assert.equal(composited.data[middle], 70);
 });
 
 test("the first load clears older desk copies once and leaves the live catalog", async () => {
