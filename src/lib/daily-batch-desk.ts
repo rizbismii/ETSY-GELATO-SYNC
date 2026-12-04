@@ -293,3 +293,73 @@ export async function clearDeskBatch(dir: string) {
   }
   return [...removed].sort();
 }
+
+/** Auckland calendar day, matching the daily batch label. */
+export function deskDayKey(date: Date) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Pacific/Auckland",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function designIdFromRelative(relative: string) {
+  const base = path.basename(relative).replace(/\.(png|jpe?g|webp|json)$/i, "");
+  if (/-mockup$/i.test(base)) return null;
+  if (!DESIGN_ID.test(base)) return null;
+  return base.toLowerCase();
+}
+
+async function entryDay(dir: string, relative: string) {
+  const root = path.resolve(dir);
+  const target = path.resolve(root, relative);
+  if (!isInsideDesk(root, target)) return null;
+  let info;
+  try {
+    info = await lstat(target);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  if (relative.toLowerCase().endsWith(".json") && info.isFile()) {
+    try {
+      const raw = JSON.parse(await readFile(target, "utf8")) as { savedAt?: unknown };
+      if (typeof raw.savedAt === "string") {
+        const parsed = new Date(raw.savedAt);
+        if (!Number.isNaN(parsed.getTime())) return deskDayKey(parsed);
+      }
+    } catch {
+      // Fall through to the file time when the JSON has no saved day.
+    }
+  }
+  return deskDayKey(info.mtime);
+}
+
+/**
+ * Removes desk JSON and images from before today (Auckland).
+ * Today's batch stays. This does not run on its own.
+ * Live catalog files and template uploads outside this folder stay.
+ */
+export async function clearOldDeskDesigns(dir: string, now = new Date()) {
+  assertDeskNotCatalog(dir);
+  const today = deskDayKey(now);
+  const media = await listDeskMedia(dir);
+  const days = new Map<string, string | null>();
+  const protectedIds = new Set<string>();
+  for (const relative of media) {
+    const day = await entryDay(dir, relative);
+    days.set(relative, day);
+    const id = designIdFromRelative(relative);
+    if (id && day === today) protectedIds.add(id);
+  }
+  const removed = new Set<string>();
+  for (const relative of media) {
+    const day = days.get(relative);
+    if (!day || day === today) continue;
+    const id = designIdFromRelative(relative);
+    if (id && protectedIds.has(id)) continue;
+    await unlinkDeskEntry(dir, relative, removed);
+  }
+  return [...removed].sort();
+}

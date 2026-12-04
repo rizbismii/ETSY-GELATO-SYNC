@@ -51,6 +51,7 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
   const [fixedHref, setFixedHref] = useState<string | null>(null);
   const [darkInk, setDarkInk] = useState("white");
   const [darkHref, setDarkHref] = useState<string | null>(null);
+  const [promptOpen, setPromptOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -72,6 +73,7 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
 
   useEffect(() => {
     setPrompt(current?.prompt || "");
+    setPromptOpen(false);
   }, [current?.id, current?.prompt]);
 
   function bust(url?: string) {
@@ -260,15 +262,25 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div>
         <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Pressroom</p>
-        <h1 className="font-heading text-4xl">Print templates</h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-          Add or edit a prompt, and replace or clean its image, on this desk. Those edits do not
-          change Printify, Etsy, or Shopify products. Product photos stay official Printify colour
-          mockups{data ? ` — ${data.colors.line}` : ""}. The daily batch is on this page.
+        <h1 className="font-heading text-3xl">Print templates</h1>
+        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+          Daily designs and desk images stay on this desk. They do not change Printify, Etsy, or Shopify
+          products. Product photos stay official Printify colour mockups{data ? ` — ${data.colors.line}` : ""}.
         </p>
+        <div className="mt-2 flex flex-wrap gap-3 text-sm">
+          <a className="underline" href="#daily-batch">
+            Daily batch
+          </a>
+          <a className="underline" href="#image-tools">
+            Image tools
+          </a>
+          <a className="underline" href="#print-templates">
+            Print templates
+          </a>
+        </div>
       </div>
 
       <DailyBatch designTemplates={designTemplates} />
@@ -281,19 +293,22 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
       ) : null}
       {data && current ? (
       <>
-      <Card>
-        <CardContent className="space-y-4 p-4">
+      <Card id="image-tools">
+        <CardContent className="space-y-3 p-3">
           <div>
             <p className="font-medium">Fix a Gemini image</p>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              Gemini paints the transparency grid into the file, or stores the empty area as black.
-              Upload that image here. Pressroom clears the background and keeps the drawing sharp.
-              A photo app paints the empty area black; that black is not in the file. For a black or
-              dark shirt, use Dark background: the light ground drops out, including white paper
-              trapped inside the drawing, and every black line becomes the ink color you pick.
-              Gold and red stay. In Printify, open Edit design, delete the old front image, then
-              upload this file.
-            </p>
+            <details className="text-xs text-muted-foreground">
+              <summary className="cursor-pointer text-foreground">How this works</summary>
+              <p className="mt-1 leading-5">
+                Gemini paints the transparency grid into the file, or stores the empty area as black.
+                Upload that image here. Pressroom clears the background and keeps the drawing sharp.
+                A photo app paints the empty area black; that black is not in the file. For a black or
+                dark shirt, use Dark background: the light ground drops out, including white paper
+                trapped inside the drawing, and every black line becomes the ink color you pick.
+                Gold and red stay. In Printify, open Edit design, delete the old front image, then
+                upload this file.
+              </p>
+            </details>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
@@ -373,7 +388,7 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
               imageUrl={fixedHref}
               kind="print"
               fit="contain"
-              className="aspect-square max-w-sm rounded-lg bg-white"
+              className="aspect-square w-full max-w-40 rounded-lg bg-white"
             />
           ) : null}
           {darkHref ? (
@@ -383,38 +398,36 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
               imageUrl={darkHref}
               kind="print"
               fit="contain"
-              className="aspect-square max-w-sm rounded-lg bg-neutral-950"
+              className="aspect-square w-full max-w-40 rounded-lg bg-neutral-950"
             />
           ) : null}
         </CardContent>
       </Card>
 
       <Card>
-        <CardContent className="space-y-4 p-4">
-          <div>
-            <p className="font-medium">Puff DTG · Grow with purpose</p>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              The same rainbow fern, line, and gold heart as raised ink for direct-to-garment. The
-              hoodie and tee embroidery files stay as they are. This one is 3600×3600 px at 300 DPI,
-              transparent ground, with a soft lift so it sits up off the fabric. In Printify, use a
-              DTG print area, not the embroidery placement.
-            </p>
-          </div>
-          <a className="text-sm underline" href="/catalog/print-fern-puff-dtg.png" download="print-fern-puff-dtg.png">
-            Download puff DTG print
-          </a>
+        <CardContent className="flex flex-wrap items-center gap-3 p-3">
           <ProductArt
             id="fern-puff-dtg"
             title="Grow with purpose puff DTG"
             imageUrl="/catalog/print-fern-puff-dtg.png"
             kind="print"
             fit="contain"
-            className="aspect-square max-w-sm rounded-lg bg-white"
+            className="size-16 rounded-md bg-white"
           />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">Puff DTG · Grow with purpose</p>
+            <p className="text-xs leading-5 text-muted-foreground">
+              3600×3600 px at 300 DPI, transparent ground, for a DTG print area. Hoodie and tee embroidery files stay
+              as they are.
+            </p>
+            <a className="text-xs underline" href="/catalog/print-fern-puff-dtg.png" download="print-fern-puff-dtg.png">
+              Download puff DTG print
+            </a>
+          </div>
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div id="print-templates" className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
         <div className="space-y-2">
           {data.templates.map((row) => (
             <button
@@ -460,7 +473,7 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
 
         <div className="space-y-5">
           <Card>
-            <CardContent className="grid gap-4 p-4 md:grid-cols-2">
+            <CardContent className="grid gap-3 p-3 sm:grid-cols-2">
               <div>
                 <p className="mb-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">
                   {current.deskImage ? "Desk image" : "Print file"}
@@ -472,7 +485,7 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
                     imageUrl={bust(current.deskImage || current.print)}
                     kind="print"
                     fit="contain"
-                    className="aspect-square w-full rounded-lg"
+                    className="aspect-square max-h-56 w-full rounded-lg"
                   />
                 ) : (
                   <p className="text-sm text-muted-foreground">No image on this desk yet.</p>
@@ -493,7 +506,7 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
                     imageUrl={bust(current.mockup)}
                     kind="mockup"
                     fit="contain"
-                    className="aspect-square w-full rounded-lg"
+                    className="aspect-square max-h-56 w-full rounded-lg"
                   />
                 ) : (
                   <p className="text-sm text-muted-foreground">This template is only on the desk.</p>
@@ -503,23 +516,39 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
           </Card>
 
           <Card>
-            <CardContent className="space-y-4 p-4">
-              <div>
-                <p className="font-medium">Prompt</p>
-                <p className="text-xs text-muted-foreground">
-                  Add or edit the prompt for this print template. It is saved on this desk. Generate
-                  writes the image here too. Optional reference image uses edit.
-                </p>
+            <CardContent className="space-y-3 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-medium">Prompt</p>
+                  <p className="text-xs text-muted-foreground">
+                    Saved on this desk. Generate writes the image here too.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={promptOpen ? "secondary" : "outline"}
+                  aria-expanded={promptOpen}
+                  onClick={() => setPromptOpen((open) => !open)}
+                >
+                  Edit prompt
+                </Button>
               </div>
-              <Textarea
-                aria-label={`Prompt for ${current.title}`}
-                value={prompt}
-                placeholder="Add the prompt for this print template"
-                onChange={(event) => setPrompt(event.target.value)}
-                rows={4}
-              />
+              {promptOpen ? (
+                <Textarea
+                  aria-label={`Prompt for ${current.title}`}
+                  value={prompt}
+                  placeholder="Add the prompt for this print template"
+                  onChange={(event) => setPrompt(event.target.value)}
+                  rows={3}
+                />
+              ) : (
+                <p className="line-clamp-2 text-xs text-muted-foreground">
+                  {prompt.trim() || "No prompt yet. Edit prompt to add one."}
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => void onSavePrompt()} disabled={Boolean(busy)}>
+                <Button size="sm" variant="outline" onClick={() => void onSavePrompt()} disabled={Boolean(busy)}>
                   {busy === "prompt" ? <Loader2 className="animate-spin" /> : null}
                   Save prompt
                 </Button>
@@ -562,15 +591,14 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
           </Card>
 
           <Card>
-            <CardContent className="space-y-3 p-4">
-              <p className="font-medium">Replace or edit the image</p>
+            <CardContent className="space-y-2 p-3">
               <p className="text-xs text-muted-foreground">
-                Replace saves a new image on this desk. Clean knocks out cream paper. Catalog files
-                stay as they are. Delete removes the desk copy only.
+                Replace saves a new image on this desk. Clean knocks out cream paper. Catalog files stay. Delete removes
+                the desk copy only.
               </p>
-              <div className="flex flex-wrap gap-2">
-                <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
-                  <Upload className="size-4" />
+              <div className="flex flex-wrap gap-1.5">
+                <Label className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-border px-2 text-xs">
+                  <Upload className="size-3.5" />
                   Replace image
                   <input
                     type="file"
@@ -584,8 +612,8 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
                     }}
                   />
                 </Label>
-                <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
-                  <Wand2 className="size-4" />
+                <Label className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-border px-2 text-xs">
+                  <Wand2 className="size-3.5" />
                   Replace and clean
                   <input
                     type="file"
@@ -600,6 +628,7 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
                   />
                 </Label>
                 <Button
+                  size="sm"
                   variant="outline"
                   onClick={() => void onUpload(undefined, "clean")}
                   disabled={Boolean(busy) || !current.deskImage}
@@ -608,6 +637,7 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
                   Clean image
                 </Button>
                 <Button
+                  size="sm"
                   variant="outline"
                   onClick={() => void onDeleteTemplate()}
                   disabled={Boolean(busy) || (!current.added && !current.deskImage && !current.prompt)}
@@ -616,7 +646,7 @@ export function PrintsClient({ designTemplates }: { designTemplates: readonly De
                   {current.added ? "Delete from desk" : "Remove desk copy"}
                 </Button>
                 {current.catalog ? (
-                  <Button onClick={() => void onPush()} disabled={Boolean(busy)}>
+                  <Button size="sm" onClick={() => void onPush()} disabled={Boolean(busy)}>
                     {busy === "push" ? <Loader2 className="animate-spin" /> : null}
                     Push official catalog file
                   </Button>
