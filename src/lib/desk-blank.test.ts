@@ -4,7 +4,13 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { MISSING_DESK_VARIANT, blueprintIdForBlank, pickCatalogVariant, preferProviders } from "./desk-blank.ts";
+import {
+  DESK_CATALOG_PRICE_CENTS,
+  MISSING_DESK_VARIANT,
+  blueprintIdForBlank,
+  pickCatalogVariant,
+  preferProviders,
+} from "./desk-blank.ts";
 import { submitCleanDesigns } from "./desk-submit.ts";
 import { printRowCheckedRows } from "./print-row.ts";
 
@@ -61,6 +67,11 @@ test("a catalog variant is read from the selected blueprint", () => {
     { id: 3, title: "DTG" },
   ]);
   assert.equal(providers[0]?.id, 3);
+  const named = preferProviders([
+    { id: 41, title: "Stitch Co", decoration_methods: ["embroidery"] },
+    { id: 3, title: "Marco Fine Arts", decoration_methods: ["dtg"] },
+  ]);
+  assert.equal(named[0]?.id, 3);
   assert.equal(pickCatalogVariant({ variants: [{ id: 5, cost: 100 }] }), null);
   assert.deepEqual(
     pickCatalogVariant({
@@ -68,11 +79,54 @@ test("a catalog variant is read from the selected blueprint", () => {
     }),
     { id: 44001, position: "front", price: 1283 },
   );
+  assert.deepEqual(
+    pickCatalogVariant({
+      id: 3,
+      title: "Marco Fine Arts",
+      variants: [
+        {
+          id: 11,
+          title: "Black / S",
+          options: { color: "Black", size: "S" },
+          is_available: true,
+          placeholders: [{ position: "front", decoration_method: "dtg" }],
+        },
+        {
+          id: 80,
+          title: "White / L",
+          options: { color: "White", size: "L" },
+          is_available: false,
+          placeholders: [{ position: "front", decoration_method: "dtg" }],
+        },
+        {
+          id: 44080,
+          title: "White / M",
+          options: { color: "White", size: "M" },
+          is_available: true,
+          placeholders: [
+            { position: "back", decoration_method: "dtg" },
+            { position: "front", decoration_method: "dtg", height: 3239, width: 2835 },
+          ],
+        },
+      ],
+    }),
+    { id: 44080, position: "front", price: DESK_CATALOG_PRICE_CENTS },
+  );
+  assert.equal(
+    pickCatalogVariant({
+      variants: [
+        { id: 1, title: "White / M", is_default: false, placeholders: [{ position: "front" }] },
+        { id: 2, title: "Black / S", is_default: true, is_available: true, placeholders: [{ position: "front" }] },
+      ],
+    })?.id,
+    2,
+  );
   assert.equal(blueprintIdForBlank("blueprint_80"), 80);
   assert.equal(blueprintIdForBlank("catalog_gildan_2400"), 80);
   assert.equal(blueprintIdForBlank("uploaded-photo"), 0);
   assert.equal(MISSING_DESK_VARIANT, "This product has no Printify blueprint or variant.");
   assert.equal(MISSING_DESK_VARIANT.split(".").filter(Boolean).length, 1);
+  assert.equal(DESK_CATALOG_PRICE_CENTS, 1283);
 });
 
 test("one checked design on Gildan 2400 creates one unpublished Desk product", async () => {
@@ -137,6 +191,105 @@ test("one checked design on Gildan 2400 creates one unpublished Desk product", a
   assert.equal(calls.some((call) => call.method === "PUT" || call.method === "DELETE"), false);
   assert.equal(calls.some((call) => /publish|etsy|shopify/i.test(call.path)), false);
   assert.equal(JSON.stringify(calls).includes(SECRET), false);
+  assert.equal(existsSync(path.join(root, "public", "catalog")), false);
+});
+
+test("a catalog page for Gildan 2400 matches blueprint 80 and one in-stock default", async () => {
+  const root = await hollyDesk();
+  const row = holly("blueprint_80");
+  const { calls, client } = clientFor((call) => {
+    if (call.path === "/shops.json") return [{ id: 7, title: "Fernora", sales_channel: "disconnected" }];
+    if (call.path.startsWith("/shops/7/products.json?")) return { current_page: 1, last_page: 1, data: [] };
+    if (call.path === "/catalog/blueprints/80/print_providers.json") {
+      return [
+        { id: 41, title: "Stitch Co", decoration_methods: ["embroidery"] },
+        { id: 3, title: "Marco Fine Arts", decoration_methods: ["dtg"] },
+      ];
+    }
+    if (call.path === "/catalog/blueprints/80/print_providers/41/variants.json") {
+      return {
+        variants: [
+          {
+            id: 9,
+            title: "White / M",
+            placeholders: [{ position: "front", decoration_method: "embroidery" }],
+          },
+        ],
+      };
+    }
+    if (call.path === "/catalog/blueprints/80/print_providers/3/variants.json") {
+      return {
+        id: 3,
+        title: "Marco Fine Arts",
+        variants: [
+          {
+            id: 11,
+            title: "Black / S",
+            options: { color: "Black", size: "S" },
+            is_available: true,
+            placeholders: [{ position: "front", decoration_method: "dtg" }],
+          },
+          {
+            id: 80,
+            title: "White / L",
+            is_available: false,
+            placeholders: [{ position: "front", decoration_method: "dtg" }],
+          },
+          {
+            id: 44080,
+            title: "White / M",
+            options: { color: "White", size: "M" },
+            is_available: true,
+            placeholders: [
+              { position: "back", decoration_method: "dtg" },
+              { position: "front", decoration_method: "dtg", height: 3239, width: 2835 },
+            ],
+          },
+        ],
+      };
+    }
+    if (call.method === "POST" && call.path === "/uploads/images.json") return { id: "img_holly" };
+    if (call.method === "POST" && call.path === "/shops/7/products.json") {
+      return { id: "prod_sleeve", title: (call.body as { title?: string }).title };
+    }
+    throw new Error(`unexpected ${call.method} ${call.path}`);
+  });
+
+  await withNoLiveFetch(async () => {
+    const result = await submitCleanDesigns([row], {
+      root,
+      blankId: "blueprint_80",
+      blueprintId: 80,
+      client,
+    });
+    assert.deepEqual(result.created, ["Desk · Christmas · Holly sprig"]);
+    assert.deepEqual(result.left, []);
+  });
+
+  const posts = calls.filter((call) => call.method === "POST" && call.path === "/shops/7/products.json");
+  assert.equal(posts.length, 1);
+  const payload = posts[0]?.body as {
+    title?: string;
+    blueprint_id?: number;
+    print_provider_id?: number;
+    visible?: boolean;
+    variants?: { id?: number; price?: number; is_enabled?: boolean; is_default?: boolean }[];
+    print_areas?: { variant_ids?: number[]; placeholders?: { position?: string }[] }[];
+  };
+  assert.equal(payload.title, "Desk · Christmas · Holly sprig");
+  assert.equal(payload.blueprint_id, 80);
+  assert.equal(payload.print_provider_id, 3);
+  assert.equal(payload.visible, false);
+  assert.equal(payload.variants?.length, 1);
+  assert.equal(payload.variants?.[0]?.id, 44080);
+  assert.equal(payload.variants?.[0]?.price, DESK_CATALOG_PRICE_CENTS);
+  assert.equal(payload.variants?.[0]?.is_enabled, true);
+  assert.equal(payload.variants?.[0]?.is_default, true);
+  assert.deepEqual(payload.print_areas?.[0]?.variant_ids, [44080]);
+  assert.equal(payload.print_areas?.[0]?.placeholders?.[0]?.position, "front");
+  assert.equal(calls.some((call) => call.path.includes("/print_providers/41/")), false);
+  assert.equal(calls.some((call) => call.method === "PUT" || call.method === "DELETE"), false);
+  assert.equal(calls.some((call) => /publish|etsy|shopify/i.test(call.path)), false);
   assert.equal(existsSync(path.join(root, "public", "catalog")), false);
 });
 
