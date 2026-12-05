@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     const pasted = typeof body.pollinationsApiKey === "string" ? body.pollinationsApiKey.trim() : "";
     const needsImage = action === "generate" || (action === "edit" && !editAsksForMockup(String(body.prompt || "")));
     let pollinationsApiKey = "";
-    if (needsImage || pasted) {
+    if (action !== "submit" && (needsImage || pasted)) {
       const creds = await getCredentials();
       pollinationsApiKey = pasted || creds.pollinationsApiKey?.trim() || "";
       if (needsImage && !pollinationsApiKey) throw new Error(MISSING_IMAGE_KEY);
@@ -68,7 +68,10 @@ export async function POST(request: Request) {
       const product = await readDeskProduct();
       const rows = printRowCheckedRows(theme, blankId, checkedFrom(body.checked), words, product);
       if (!rows.length) throw new Error("Check a design before submitting");
-      const result = await submitCleanDesigns(rows);
+      const result = await submitCleanDesigns(rows, {
+        blankId,
+        blueprintId: product?.id === blankId ? product.blueprintId : undefined,
+      });
       return Response.json({ ok: true, ...result });
     }
     throw new Error("Choose generate, edit, or submit");

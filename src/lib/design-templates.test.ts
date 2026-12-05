@@ -94,11 +94,14 @@ test("the catalog lists Gildan 2400 without a shop token, and shop products stay
 
   const loader = readFileSync(new URL("./design-templates-load.ts", import.meta.url), "utf8");
   const printify = readFileSync(new URL("./printify.ts", import.meta.url), "utf8");
+  const desk = readFileSync(new URL("./desk-printify-create.ts", import.meta.url), "utf8");
   const testSource = readFileSync(new URL("./design-templates.test.ts", import.meta.url), "utf8");
   assert.match(loader, /if \(!response\.ok\) return null/);
   assert.match(loader, /listShopDesignProducts/);
   assert.match(printify, /if \(!token\) return \[\]/);
-  assert.match(printify, /nothing was created/);
+  assert.match(desk, /visible: false/);
+  assert.match(desk, /This product has no Printify blueprint or variant|MISSING_DESK_VARIANT/);
+  assert.doesNotMatch(desk, /publish\.json/);
   assert.doesNotMatch(testSource, /api\.printify\.com/);
   assert.doesNotMatch(loader, /method:\s*"POST"|method:\s*"PUT"|method:\s*"DELETE"/);
 });

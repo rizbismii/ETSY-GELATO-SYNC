@@ -189,12 +189,19 @@ test("the batch stays on the prints page and does not delete shop products", () 
     assert.doesNotMatch(source, /deletePrintify/);
     assert.doesNotMatch(source, /from ["']@\/lib\/(etsy|shopify)/);
   }
-  const creator = readFileSync(new URL("./printify.ts", import.meta.url), "utf8");
-  const start = creator.indexOf("export async function createUnpublishedPrintifyDesign");
-  const end = creator.indexOf("export async function upsertPrintifyCatalogItem");
-  const body = creator.slice(start, end);
+  const creator = readFileSync(new URL("./desk-printify-create.ts", import.meta.url), "utf8");
+  assert.match(creator, /visible: false/);
+  assert.doesNotMatch(creator, /publish\.json/);
+  assert.doesNotMatch(creator, /DELETE/);
+  assert.doesNotMatch(creator, /syncFernora/);
+  assert.doesNotMatch(creator, /deletePrintify/);
+  assert.doesNotMatch(creator, /writeFile/);
+  const wrapper = readFileSync(new URL("./printify.ts", import.meta.url), "utf8");
+  const start = wrapper.indexOf("export async function createUnpublishedPrintifyDesign");
+  const end = wrapper.indexOf("export async function upsertPrintifyCatalogItem");
+  const body = wrapper.slice(start, end);
   assert.ok(start > 0 && end > start);
-  assert.match(body, /visible: false/);
+  assert.match(body, /createDeskPrintifyDesign/);
   assert.doesNotMatch(body, /publish\.json/);
   assert.doesNotMatch(body, /DELETE/);
   assert.doesNotMatch(body, /syncFernora/);

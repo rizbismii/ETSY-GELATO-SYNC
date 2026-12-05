@@ -24,6 +24,7 @@ import {
   type PrintifyGpsrStatus,
   type PrintifyShopSummary,
 } from "@/lib/printify-gpsr";
+import { createDeskPrintifyDesign, type DeskPrintifyClient } from "@/lib/desk-printify-create";
 import {
   buildPrintifyProductPayload,
   existingPrintifyProductId,
@@ -131,12 +132,15 @@ export function usablePrintifyToken(value?: string | null) {
 
 async function printify<T>(
   path: string,
-  init?: { method?: string; body?: Record<string, unknown>; token?: string },
+  init?: { method?: string; body?: Record<string, unknown>; token?: string; fetchImpl?: typeof fetch },
 ) {
-  const creds = await getCredentials();
-  const token = init?.token || usablePrintifyToken(creds.printify?.apiToken);
+  let token = usablePrintifyToken(init?.token);
+  if (!token) {
+    const creds = await getCredentials();
+    token = usablePrintifyToken(creds.printify?.apiToken);
+  }
   if (!token) throw new Error("Save a Printify personal access token on Connections first");
-  const response = await fetch(`${API}${path.startsWith("/") ? path : `/${path}`}`, {
+  const response = await (init?.fetchImpl ?? fetch)(`${API}${path.startsWith("/") ? path : `/${path}`}`, {
     method: init?.method || "GET",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -156,6 +160,20 @@ async function printify<T>(
     throw new Error(`${json.message || json.error || `Printify API ${response.status}`}${extra}`);
   }
   return json as T;
+}
+
+/** Live Printify calls for desk submit. Tests pass their own client and do not use this. */
+export function deskPrintifyClient(token?: string, fetchImpl?: typeof fetch): DeskPrintifyClient {
+  return {
+    request(path, init) {
+      return printify(path, {
+        method: init?.method,
+        body: init?.body as Record<string, unknown> | undefined,
+        token,
+        fetchImpl,
+      });
+    },
+  };
 }
 
 export async function listPrintifyShops(token?: string) {
@@ -894,23 +912,10 @@ export async function syncCustomerDesignPhotos(onlyIds?: string[]) {
   return { notes };
 }
 
-async function uploadPrintifyImageBytes(fileName: string, bytes: Uint8Array, token?: string) {
-  const uploadName = printifyImageFileName(fileName, bytes);
-  const uploaded = await printify<{ id: string; file_name?: string }>("/uploads/images.json", {
-    method: "POST",
-    token,
-    body: {
-      file_name: uploadName,
-      contents: Buffer.from(bytes).toString("base64"),
-    },
-  });
-  if (!uploaded.id) throw new Error(`Printify did not return an image id for ${uploadName}`);
-  return uploaded;
-}
-
 /**
  * Create one new Printify product for a desk design.
  * Does not publish it, and does not update or delete an existing product.
+ * Catalog blanks the shop does not already sell are included. visible: false.
  */
 export async function createUnpublishedPrintifyDesign(input: {
   blankKey: string;
@@ -918,54 +923,19 @@ export async function createUnpublishedPrintifyDesign(input: {
   description: string;
   imageBytes: Uint8Array;
   imageName: string;
+  spec?: Parameters<typeof createDeskPrintifyDesign>[0]["spec"];
+  token?: string;
+  fetchImpl?: typeof fetch;
 }) {
-  const starter = FERNORA_PRINTIFY_STARTERS.find((row) => row.key === input.blankKey);
-  if (!starter) {
-    throw new Error(
-      "That blank is selected for designs. Submit still creates products only for blanks the shop already sells, and nothing was created.",
-    );
-  }
-  const title = input.title.trim();
-  const needle = title.toLowerCase();
-  if (!needle.startsWith("desk · ")) throw new Error("Desk products use a Desk title");
-  const reserved = new Set(
-    FERNORA_PRINTIFY_STARTERS.flatMap((row) => [row.title, ...(row.aliases || [])]).map((row) => row.trim().toLowerCase()),
-  );
-  if (reserved.has(needle)) throw new Error("That title belongs to a product already sold");
-  const ping = await pingPrintify();
-  const shopId = ping.shopId;
-  if (!shopId) throw new Error("No Printify shop on this token");
-  const existing = await listShopProducts(shopId);
-  const already = existingPrintifyProductId(existing, title);
-  if (already) return { id: already, title, created: false as const };
-  const spec = await resolveStarterSpec({
-    ...starter,
-    title,
-    description: input.description.slice(0, 2000),
-    aliases: [],
+  return createDeskPrintifyDesign({
+    blankKey: input.blankKey,
+    title: input.title,
+    description: input.description,
+    imageBytes: input.imageBytes,
+    imageName: input.imageName,
+    spec: input.spec,
+    client: deskPrintifyClient(input.token, input.fetchImpl),
   });
-  const uploaded = await uploadPrintifyImageBytes(input.imageName, input.imageBytes);
-  const images: Record<string, string> = {};
-  let neckId = "";
-  for (const position of spec.positions) {
-    if (position === "neck") {
-      if (!neckId) {
-        const neck = await uploadPrintifyImage("print-tee-bloom-neck.png");
-        neckId = neck.id;
-      }
-      images[position] = neckId;
-    } else {
-      images[position] = uploaded.id;
-    }
-  }
-  const payload = { ...buildPrintifyProductPayload(spec, images), visible: false };
-  if (payload.title.trim().toLowerCase() !== needle) throw new Error("Refusing to create a catalog product");
-  const created = await printify<{ id: string; title?: string }>(`/shops/${shopId}/products.json`, {
-    method: "POST",
-    body: payload,
-  });
-  if (!created.id) throw new Error("Printify did not return a product id");
-  return { id: created.id, title: created.title || title, created: true as const };
 }
 
 /** Create or refresh one catalog product on Printify without deleting the rest. */
