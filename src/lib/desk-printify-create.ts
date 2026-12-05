@@ -76,9 +76,13 @@ export async function createDeskPrintifyDesign(input: {
     },
   });
   if (!uploaded.id) throw new Error(`Printify did not return an image id for ${input.imageName}`);
-  const images = starter
-    ? await starterImages(input.client, spec.positions, uploaded.id)
-    : Object.fromEntries(spec.positions.map((position) => [position, uploaded.id]));
+  const imageId = uploaded.id;
+  const images: Record<string, string> = {};
+  if (starter) {
+    Object.assign(images, await starterImages(input.client, spec.positions, imageId));
+  } else {
+    for (const position of spec.positions) images[position] = imageId;
+  }
   const payload = { ...buildPrintifyProductPayload(spec, images), visible: false };
   if (payload.title.trim().toLowerCase() !== needle) throw new Error("Refusing to create a catalog product");
   const created = await input.client.request<{ id?: string; title?: string }>(`/shops/${shop.id}/products.json`, {
