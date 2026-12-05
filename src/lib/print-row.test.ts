@@ -241,7 +241,10 @@ test("the first load clears older desk copies once and leaves the live catalog",
   assert.match(client, /shrink-0/);
   assert.match(client, /Edit AI image/);
   assert.match(client, /Zoom/);
-  assert.doesNotMatch(client, /ffmpeg|mp4|webm/i);
+  assert.match(client, /Make mockup video/);
+  assert.match(client, /Prepare for reels/);
+  assert.match(client, /Download/);
+  assert.doesNotMatch(client, /ffmpeg/i);
   assert.doesNotMatch(page, /publish\.json/);
 });
 

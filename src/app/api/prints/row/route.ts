@@ -1,6 +1,7 @@
 import { getCredentials, patchCredentials } from "@/lib/credentials";
 import { readDeskProduct } from "@/lib/desk-product";
 import { submitCleanDesigns } from "@/lib/desk-submit";
+import { listCardVideos } from "@/lib/mockup-video";
 import {
   MISSING_IMAGE_KEY,
   editPrintRow,
@@ -21,7 +22,8 @@ function checkedFrom(value: unknown) {
 export async function GET() {
   const creds = await getCredentials();
   const desk = await readPrintRowDesk();
-  return Response.json({ ok: true, pollinationsKeySet: Boolean(creds.pollinationsApiKey), ...desk });
+  const videos = await listCardVideos();
+  return Response.json({ ok: true, pollinationsKeySet: Boolean(creds.pollinationsApiKey), ...desk, videos });
 }
 
 export async function POST(request: Request) {

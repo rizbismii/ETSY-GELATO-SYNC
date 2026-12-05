@@ -43,6 +43,7 @@ type DeskStatus = {
   images: Record<string, boolean>;
   mockups: Record<string, boolean>;
   productImages: Record<string, boolean>;
+  videos: Record<string, "mp4" | "frames">;
   product?: DeskProduct | null;
   catalogPage?: boolean;
 };
@@ -51,7 +52,50 @@ const emptyDesk: DeskStatus = {
   images: {},
   mockups: {},
   productImages: {},
+  videos: {},
 };
+
+function FrameSequence({ src, alt }: { src: string; alt: string }) {
+  const [frames, setFrames] = useState<string[]>([]);
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    let timer = 0;
+    let stop = false;
+    void fetch(src)
+      .then((response) => {
+        if (!response.ok) throw new Error("missing");
+        return response.json() as Promise<{ fps?: number; frames?: string[] }>;
+      })
+      .then((body) => {
+        if (stop) return;
+        const next = Array.isArray(body.frames) ? body.frames.filter((item) => typeof item === "string") : [];
+        setFrames(next);
+        setIndex(0);
+        if (next.length < 2) return;
+        const fps = typeof body.fps === "number" && body.fps > 0 ? body.fps : 4;
+        timer = window.setInterval(() => {
+          setIndex((current) => (current + 1) % next.length);
+        }, Math.round(1000 / fps));
+      })
+      .catch(() => {
+        if (!stop) setFrames([]);
+      });
+    return () => {
+      stop = true;
+      window.clearInterval(timer);
+    };
+  }, [src]);
+  const frame = frames[index] || frames[0];
+  if (!frame) return <p className="text-xs text-muted-foreground">The frame sequence is not ready.</p>;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      alt={alt}
+      src={`data:image/jpeg;base64,${frame}`}
+      className="aspect-[9/16] w-full rounded-md border border-border object-cover"
+    />
+  );
+}
 
 function catalogLabel(hit: CatalogHit) {
   const product = [hit.brand, hit.model].filter(Boolean).join(" ");
@@ -81,6 +125,10 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
   const [busy, setBusy] = useState<string | null>(null);
   const [stamp, setStamp] = useState(0);
   const [formError, setFormError] = useState<string | null>(null);
+  const [reelNote, setReelNote] = useState<Record<string, string>>({});
+  const [clipFile, setClipFile] = useState<File | null>(null);
+  const [clipPrompt, setClipPrompt] = useState("");
+  const [clip, setClip] = useState<{ id: string; kind: "mp4" | "frames" } | null>(null);
 
   const blank = products.find((row) => row.id === blankId) || products[0] || null;
   const designs = useMemo(
@@ -104,6 +152,7 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
           images: result.images || {},
           mockups: result.mockups || {},
           productImages: result.productImages || {},
+          videos: result.videos || {},
         });
         setProducts(result.product ? [result.product] : []);
         setBlankId(result.product?.id || "");
@@ -318,6 +367,75 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
     }
   }
 
+  function clipSrc(id: string) {
+    return `/api/prints/row/video?id=${encodeURIComponent(id)}&v=${stamp}`;
+  }
+
+  async function onCardVideo(id: string) {
+    if (!blank) return;
+    setBusy(`video:${id}`);
+    setFormError(null);
+    try {
+      const result = await api<{ id: string; kind: "mp4" | "frames" }>("/api/prints/row/video", {
+        method: "POST",
+        body: JSON.stringify({ designId: id, blankId: blank.id }),
+      });
+      setDesk((current) => ({ ...current, videos: { ...current.videos, [id]: result.kind } }));
+      setStamp(Date.now());
+      toast.success(result.kind === "frames" ? "Frame sequence saved on this desk" : "Mockup video saved on this desk");
+    } catch (error) {
+      const message = (error as Error).message;
+      setFormError(message);
+      toast.error(message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onReels(id: string) {
+    if (!blank) return;
+    setBusy(`reels:${id}`);
+    setReelNote((current) => ({ ...current, [id]: "" }));
+    try {
+      await api("/api/prints/row/reels", {
+        method: "POST",
+        body: JSON.stringify({ designId: id, blankId: blank.id }),
+      });
+      toast.success("Prepared this video for Facebook and Instagram reels");
+    } catch (error) {
+      setReelNote((current) => ({ ...current, [id]: (error as Error).message }));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onClipVideo(event: FormEvent) {
+    event.preventDefault();
+    if (!clipFile) {
+      setFormError("Add an image for this video.");
+      return;
+    }
+    setBusy("clip");
+    setFormError(null);
+    try {
+      const form = new FormData();
+      form.set("file", clipFile);
+      form.set("prompt", clipPrompt);
+      const response = await fetch("/api/prints/row/video", { method: "POST", body: form });
+      const json = (await response.json()) as { error?: string; id?: string; kind?: "mp4" | "frames" };
+      if (!response.ok || !json.id || !json.kind) throw new Error(json.error || "Could not make the video");
+      setClip({ id: json.id, kind: json.kind });
+      setStamp(Date.now());
+      toast.success(json.kind === "frames" ? "Frame sequence saved on this desk" : "Mockup video saved on this desk");
+    } catch (error) {
+      const message = (error as Error).message;
+      setFormError(message);
+      toast.error(message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   function openZoom(id: string) {
     setZoomScale(1);
     setZoomId(id);
@@ -333,7 +451,8 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
         <h1 className="font-heading text-4xl">Prints</h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
           Upload a product image, pick Christmas, New Year, Easter, summer, autumn, winter, or nature, and
-          generate 16 designs. They stay on this desk. Nothing is published from this form.
+          generate 16 designs. They stay on this desk. Nothing is published from this form. A mockup video
+          stays on this desk too, until you press Prepare for reels.
         </p>
       </div>
 
@@ -550,6 +669,10 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
 
       <div className="min-w-0 space-y-2">
         <p className="text-sm text-muted-foreground">Scroll sideways for all 16.</p>
+        <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
+          Make mockup video uses the image on that card. Prepare for reels sends the video to Facebook and
+          Instagram, and does not run until you press the button.
+        </p>
         <div
           data-print-row
           role="region"
@@ -581,6 +704,42 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
                 {catalogPage ? (
                   <p className="text-[11px] leading-4 text-muted-foreground">{CLEAN_PRODUCT_PHOTO_NOTE}</p>
                 ) : null}
+                {desk.videos[design.id] === "mp4" ? (
+                  <video
+                    key={`${design.id}-${stamp}`}
+                    src={clipSrc(design.id)}
+                    aria-label={`${design.title} mockup video`}
+                    controls
+                    playsInline
+                    className="aspect-[9/16] w-full rounded-md bg-black object-contain"
+                  />
+                ) : null}
+                {desk.videos[design.id] === "frames" ? (
+                  <FrameSequence src={clipSrc(design.id)} alt={`${design.title} frame sequence`} />
+                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!ready || busy !== null}
+                    onClick={() => void onCardVideo(design.id)}
+                  >
+                    {busy === `video:${design.id}` ? <Loader2 className="animate-spin" /> : null}
+                    Make mockup video
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy !== null}
+                    onClick={() => void onReels(design.id)}
+                  >
+                    {busy === `reels:${design.id}` ? <Loader2 className="animate-spin" /> : null}
+                    Prepare for reels
+                  </Button>
+                </div>
+                {reelNote[design.id] ? <p className="text-sm">{reelNote[design.id]}</p> : null}
                 <label className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
@@ -645,10 +804,62 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
         </div>
       </div>
 
+      <form onSubmit={(event) => void onClipVideo(event)} className="max-w-xl space-y-3 rounded-xl border border-border bg-card p-4">
+        <p className="font-medium">Mockup video</p>
+        <p className="text-sm leading-6 text-muted-foreground">
+          Add an image and a prompt. The prompt sets the move: zoom in, zoom out, left, right, up, or down.
+          The desk writes a video file from the still. If that encoder is not on this machine, the desk plays
+          a frame sequence. The file stays on this desk.
+        </p>
+        <div>
+          <Label htmlFor="clip-image">Image</Label>
+          <Input
+            id="clip-image"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={(event) => setClipFile(event.target.files?.[0] || null)}
+          />
+        </div>
+        <div>
+          <Label htmlFor="clip-prompt">Prompt</Label>
+          <Textarea
+            id="clip-prompt"
+            rows={3}
+            value={clipPrompt}
+            placeholder="Slow zoom in on the print"
+            onChange={(event) => setClipPrompt(event.target.value)}
+          />
+        </div>
+        <Button type="submit" disabled={busy !== null || !clipFile || !clipPrompt.trim()}>
+          {busy === "clip" ? <Loader2 className="animate-spin" /> : null}
+          Make video
+        </Button>
+        {clip?.kind === "mp4" ? (
+          <video
+            key={`${clip.id}-${stamp}`}
+            src={clipSrc(clip.id)}
+            aria-label="Prompt mockup video"
+            controls
+            playsInline
+            className="aspect-[9/16] w-full max-w-xs rounded-md bg-black object-contain"
+          />
+        ) : null}
+        {clip?.kind === "frames" ? <FrameSequence src={clipSrc(clip.id)} alt="Prompt frame sequence" /> : null}
+        {clip ? (
+          <Button
+            nativeButton={false}
+            variant="outline"
+            render={<a href={`/api/prints/row/video?id=${encodeURIComponent(clip.id)}&download=1`} download />}
+          >
+            Download
+          </Button>
+        ) : null}
+      </form>
+
       <div className="space-y-3">
         <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
           Submit sends only the checked designs. Each one is a new unpublished product titled Desk · . It does
-          not publish, and it does not change Etsy or Shopify.
+          not publish, and it does not change Etsy or Shopify. The print file is the still image.
         </p>
         <Button type="button" onClick={() => void onSubmit()} disabled={busy !== null || chosen.length === 0}>
           {busy === "submit" ? <Loader2 className="animate-spin" /> : null}
