@@ -64,19 +64,28 @@ test("a prompt sets the move and is not copied into the ffmpeg filter", () => {
   const hostile = "zoom in; rm -rf / $(reboot)";
   const filter = ffmpegZoompanFilter(motionFromPrompt(hostile));
   assert.match(filter, /zoompan/);
+  assert.match(filter, /flags=lanczos/);
+  assert.match(filter, /s=1080x1920/);
+  assert.doesNotMatch(filter, /540x960|720:1280/);
   assert.doesNotMatch(filter, /rm -rf|reboot|\$\(/);
   assert.equal(MISSING_REEL_SENTENCE, "Save a Meta access token on Ads and a mockup video on this card first.");
   assert.equal(MISSING_REEL_SENTENCE.split(".").filter(Boolean).length, 1);
 });
 
-test("a stubbed ffmpeg saves an mp4 from the card mockup and leaves the catalog", async () => {
+test("a stubbed ffmpeg saves an mp4 from the full-resolution design and leaves the catalog", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "fernora-video-"));
   const catalog = path.join(root, "public", "catalog");
   await mkdir(catalog, { recursive: true });
   const catalogFile = path.join(catalog, "print-poster.png");
   await writeFile(catalogFile, "keep-catalog");
   const designId = "christmas-holly-sprig";
-  const design = await png(20);
+  const design = new Uint8Array(
+    await sharp({
+      create: { width: 640, height: 960, channels: 3, background: { r: 20, g: 40, b: 50 } },
+    })
+      .png()
+      .toBuffer(),
+  );
   const mockup = await png(200);
   const dir = path.join(root, "data", "daily-batch");
   await writeDeskDesignImage(dir, designId, design, "png");
@@ -84,7 +93,8 @@ test("a stubbed ffmpeg saves an mp4 from the card mockup and leaves the catalog"
   let seen = Buffer.alloc(0);
   const ffmpeg: FfmpegRunner = async ({ inputPath, outputPath, filter }) => {
     seen = await readFile(inputPath);
-    assert.match(filter, /zoompan/);
+    assert.match(filter, /flags=lanczos/);
+    assert.match(filter, /s=1080x1920/);
     assert.doesNotMatch(filter, /holly|prompt/i);
     await writeFile(outputPath, ftyp);
   };
@@ -100,7 +110,8 @@ test("a stubbed ffmpeg saves an mp4 from the card mockup and leaves the catalog"
     assert.equal(saved.kind, "mp4");
     assert.equal(saved.file, `${designId}.mp4`);
   });
-  assert.deepEqual(seen, Buffer.from(mockup));
+  assert.deepEqual(seen, Buffer.from(design));
+  assert.notDeepEqual(seen, Buffer.from(mockup));
   const clip = await readDeskClip(root, designId);
   assert.equal(clip?.kind, "mp4");
   assert.equal(clip?.bytes[4], 0x66);
@@ -146,11 +157,18 @@ test("a missing ffmpeg writes a frame sequence the desk can play", async () => {
   const body = JSON.parse(Buffer.from(clip?.bytes || []).toString("utf8")) as {
     kind?: string;
     fps?: number;
+    width?: number;
+    height?: number;
     frames?: string[];
   };
   assert.equal(body.kind, "frames");
   assert.equal(body.fps, 4);
+  assert.equal(body.width, 1080);
+  assert.equal(body.height, 1920);
   assert.equal(body.frames?.length, 8);
+  const frame = await sharp(Buffer.from(body.frames?.[0] || "", "base64")).metadata();
+  assert.equal(frame.width, 1080);
+  assert.equal(frame.height, 1920);
   assert.equal(existsSync(resolveDeskVideo(root, "prompt-abcdef12.mp4")), false);
   assert.equal(await readFile(path.join(catalog, "print-poster.png"), "utf8"), "keep-catalog");
   await assert.rejects(
@@ -390,6 +408,15 @@ test("ffmpeg encodes an mp4 when the binary is on PATH", { timeout: 20_000 }, as
   assert.equal(clip?.kind, "mp4");
   assert.ok((clip?.bytes.length || 0) > 200);
   assert.ok(Buffer.from(clip?.bytes || []).includes(ftyp.subarray(4, 8)));
+  const file = resolveDeskVideo(root, "prompt-ff001122.mp4");
+  const size = await new Promise<string>((resolve, reject) => {
+    execFile(
+      "ffprobe",
+      ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", file],
+      (error, stdout) => (error ? reject(error) : resolve(stdout.trim())),
+    );
+  });
+  assert.equal(size, "1080x1920");
   assert.equal(await readFile(path.join(catalog, "print-poster.png"), "utf8"), "keep-catalog");
   assert.equal(existsSync(path.join(root, "public", "catalog", "prompt-ff001122.mp4")), false);
 });

@@ -670,7 +670,7 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
       <div className="min-w-0 space-y-2">
         <p className="text-sm text-muted-foreground">Scroll sideways for all 16.</p>
         <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
-          Make mockup video uses the image on that card. Prepare for reels sends the video to Facebook and
+          Make mockup video uses the full-resolution design image. Prepare for reels sends the video to Facebook and
           Instagram, and does not run until you press the button.
         </p>
         <div
@@ -808,8 +808,8 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
         <p className="font-medium">Mockup video</p>
         <p className="text-sm leading-6 text-muted-foreground">
           Add an image and a prompt. The prompt sets the move: zoom in, zoom out, left, right, up, or down.
-          The desk writes a video file from the still. If that encoder is not on this machine, the desk plays
-          a frame sequence. The file stays on this desk.
+          The desk writes a 1080×1920 video from that image. If that encoder is not on this machine, the
+          desk plays a frame sequence at the same size. The file stays on this desk.
         </p>
         <div>
           <Label htmlFor="clip-image">Image</Label>

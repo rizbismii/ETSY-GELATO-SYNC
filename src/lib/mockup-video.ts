@@ -14,8 +14,15 @@ const CLIP_ID = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 const VIDEO_NAME = /^[a-z0-9]+(?:[-_][a-z0-9]+)*\.(mp4|frames\.json)$/;
 const PROMPT_ID = /^prompt-[a-f0-9]{8}$/;
 const FRAME_COUNT = 8;
-const FRAME_W = 180;
-const FRAME_H = 320;
+/** Vertical reel size. A smaller file looks soft when the card or a phone scales it up. */
+const CLIP_W = 1080;
+const CLIP_H = 1920;
+/**
+ * zoompan resamples with a soft scaler. Lanczos builds a frame twice as large
+ * first, so the 1080×1920 picture is a downsample of the full still.
+ */
+const PREP_W = CLIP_W * 2;
+const PREP_H = CLIP_H * 2;
 
 export type MockupMotion = {
   direction: "in" | "out";
@@ -60,7 +67,7 @@ export function motionFrameCount(motion: MockupMotion) {
   return motion.seconds * motion.fps;
 }
 
-/** Filter graph built only from numbers, so a prompt cannot change the ffmpeg command. */
+/** Filter graph built only from fixed settings and numbers, so a prompt cannot change the ffmpeg command. */
 export function ffmpegZoompanFilter(motion: MockupMotion) {
   const frames = motionFrameCount(motion);
   const step = ((motion.amount - 1) / frames).toFixed(4);
@@ -71,9 +78,9 @@ export function ffmpegZoompanFilter(motion: MockupMotion) {
   const x = `(iw-iw/zoom)*${motion.originX.toFixed(3)}`;
   const y = `(ih-ih/zoom)*${motion.originY.toFixed(3)}`;
   return [
-    "scale=720:1280:force_original_aspect_ratio=increase",
-    "crop=720:1280",
-    `zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=540x960:fps=${motion.fps}`,
+    `scale=${PREP_W}:${PREP_H}:force_original_aspect_ratio=increase:flags=lanczos`,
+    `crop=${PREP_W}:${PREP_H}`,
+    `zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=${CLIP_W}x${CLIP_H}:fps=${motion.fps}`,
   ].join(",");
 }
 
@@ -178,18 +185,21 @@ export async function makePromptMockupVideo(input: {
   });
 }
 
-/** Mockup PNG when this card has one, otherwise the design still. */
+/**
+ * The design file is the full-resolution still. A mockup shrinks that art onto
+ * the garment photo, and scaling that composite back up is what looks soft.
+ */
 async function cardStill(root: string, designId: string, blankId: string) {
   const dir = deskBatchDirectory(root);
+  const image = await findDeskDesignImage(dir, designId);
+  if (image?.bytes.byteLength) return image.bytes;
   try {
     const name = printRowMockupName(designId, blankId);
     return new Uint8Array(await readFile(resolveDeskBatchName(dir, name)));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  const image = await findDeskDesignImage(dir, designId);
-  if (!image?.bytes.byteLength) throw new Error("Generate this design first");
-  return image.bytes;
+  throw new Error("Generate this design first");
 }
 
 export async function writeMockupClip(input: {
@@ -255,7 +265,7 @@ async function writeFrameSequence(root: string, baseName: string, still: Uint8Ar
   await mkdir(path.dirname(target), { recursive: true });
   await writeFile(
     target,
-    JSON.stringify({ kind: "frames", fps: 4, width: FRAME_W, height: FRAME_H, frames }),
+    JSON.stringify({ kind: "frames", fps: 4, width: CLIP_W, height: CLIP_H, frames }),
   );
   await unlink(resolveDeskVideo(root, `${baseName}.mp4`)).catch(ignoreMissing);
   return {
@@ -276,7 +286,7 @@ async function stillFrame(still: Uint8Array, motion: MockupMotion, t: number) {
   const zoom = start + (end - start) * t;
   let cropW = Math.max(1, Math.min(srcW, Math.round(srcW / zoom)));
   let cropH = Math.max(1, Math.min(srcH, Math.round(srcH / zoom)));
-  const aspect = FRAME_W / FRAME_H;
+  const aspect = CLIP_W / CLIP_H;
   if (cropW / cropH > aspect) cropW = Math.max(1, Math.min(srcW, Math.round(cropH * aspect)));
   else cropH = Math.max(1, Math.min(srcH, Math.round(cropW / aspect)));
   const ox = 0.5 + (motion.originX - 0.5) * t;
@@ -285,8 +295,8 @@ async function stillFrame(still: Uint8Array, motion: MockupMotion, t: number) {
   const top = Math.max(0, Math.min(srcH - cropH, Math.round((srcH - cropH) * oy)));
   const jpeg = await sharp(still, { failOn: "error" })
     .extract({ left, top, width: cropW, height: cropH })
-    .resize(FRAME_W, FRAME_H)
-    .jpeg({ quality: 70 })
+    .resize(CLIP_W, CLIP_H, { kernel: "lanczos3" })
+    .jpeg({ quality: 90, chromaSubsampling: "4:4:4" })
     .toBuffer();
   return jpeg;
 }
