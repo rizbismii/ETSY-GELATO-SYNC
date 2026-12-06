@@ -11,6 +11,7 @@ import { submitCleanDesigns } from "./desk-submit.ts";
 import { prepareDesignReel } from "./mockup-reels.ts";
 import {
   MISSING_REEL_SENTENCE,
+  ffmpegCommand,
   ffmpegZoompanFilter,
   makeCardMockupVideo,
   makePromptMockupVideo,
@@ -52,6 +53,14 @@ async function withNoLiveFetch(run: () => Promise<void>) {
     globalThis.fetch = original;
   }
 }
+
+test("windows uses the installed ffmpeg when that file is present, and PATH otherwise", () => {
+  assert.equal(ffmpegCommand(() => false), "ffmpeg");
+  assert.equal(
+    ffmpegCommand((file) => file === "C:\\ffmpeg\\bin\\ffmpeg.exe"),
+    "C:\\ffmpeg\\bin\\ffmpeg.exe",
+  );
+});
 
 test("a prompt sets the move and is not copied into the ffmpeg filter", () => {
   const zoomOut = motionFromPrompt("pull back to the left");
@@ -363,16 +372,23 @@ test("the prints page reviews a clip on the card and does not post reels by itse
   assert.match(client, /<video/);
   assert.match(client, /Download/);
   assert.match(client, /download=\{`\$\{clip\.id\}\.mp4`\}/);
+  assert.match(client, /download=\{`\$\{id\}\.mp4`\}/);
+  assert.match(client, /desk\.videos\[design\.id\] === "mp4"[\s\S]{0,400}Download/);
+  assert.match(client, /alt="Chosen still"/);
+  assert.match(client, /ffmpeg is not on this machine, so there is no video file to download\./);
   const form = client.slice(client.indexOf(">Mockup video<"), client.indexOf("Submit sends only"));
-  assert.match(form, /clip\?\.kind === "mp4"[\s\S]*Download/);
-  assert.doesNotMatch(form, /kind === "frames"[\s\S]*Download/);
+  const stillAt = form.indexOf('alt="Chosen still"');
+  const playerAt = form.indexOf('aria-label="Prompt mockup video"');
+  const downloadAt = form.indexOf("Download", playerAt);
+  assert.ok(stillAt !== -1 && playerAt > stillAt && downloadAt > playerAt);
   assert.match(client, /Make video/);
   assert.match(videoRoute, /mp4Download/);
   assert.match(videoRoute, /"Content-Type": file\.type/);
   assert.match(videoLib, /type: "video\/mp4"/);
   assert.match(videoRoute, /filename="\$\{file\.filename\}"/);
   assert.doesNotMatch(videoRoute, /frames\.json/);
-  assert.doesNotMatch(client, /ffmpeg/i);
+  assert.match(videoLib, /ffmpegCommand\(\)/);
+  assert.match(videoLib, /ffmpeg\.exe/);
   assert.doesNotMatch(client, /from ["']@\/lib\/mockup/);
   assert.match(client, /onClick=\{\(\) => void onReels\(design\.id\)\}/);
   for (const effect of client.split("useEffect(").slice(1)) {

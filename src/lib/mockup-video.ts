@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,6 +10,15 @@ import { parsePrintRowBlank, printRowDesignIds, printRowMockupName } from "./pri
 
 /** Shown when Ads has no token, or this card has no video file. */
 export const MISSING_REEL_SENTENCE = "Save a Meta access token on Ads and a mockup video on this card first.";
+
+/** A Windows install that is often not on PATH. */
+export const WINDOWS_FFMPEG = "C:\\ffmpeg\\bin\\ffmpeg.exe";
+
+/** PATH name, or the Windows install when that file is present. */
+export function ffmpegCommand(exists: (file: string) => boolean = existsSync) {
+  if (exists(WINDOWS_FFMPEG)) return WINDOWS_FFMPEG;
+  return "ffmpeg";
+}
 
 const CLIP_ID = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 const VIDEO_NAME = /^[a-z0-9]+(?:[-_][a-z0-9]+)*\.(mp4|frames\.json)$/;
@@ -352,7 +362,7 @@ export async function runSystemFfmpeg(input: {
     input.outputPath,
   ];
   await new Promise<void>((resolve, reject) => {
-    const child = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn(ffmpegCommand(), args, { stdio: ["ignore", "ignore", "pipe"] });
     let err = "";
     child.stderr?.on("data", (chunk: Buffer) => {
       err = (err + chunk.toString()).slice(-500);

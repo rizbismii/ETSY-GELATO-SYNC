@@ -55,6 +55,23 @@ const emptyDesk: DeskStatus = {
   videos: {},
 };
 
+const MISSING_FFMPEG_NOTE = "ffmpeg is not on this machine, so there is no video file to download.";
+
+function VideoDownload({ id }: { id: string }) {
+  return (
+    <Button
+      nativeButton={false}
+      size="sm"
+      variant="outline"
+      render={
+        <a href={`/api/prints/row/video?id=${encodeURIComponent(id)}&download=1`} download={`${id}.mp4`} />
+      }
+    >
+      Download
+    </Button>
+  );
+}
+
 function FrameSequence({ src, alt }: { src: string; alt: string }) {
   const [frames, setFrames] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
@@ -127,6 +144,7 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
   const [formError, setFormError] = useState<string | null>(null);
   const [reelNote, setReelNote] = useState<Record<string, string>>({});
   const [clipFile, setClipFile] = useState<File | null>(null);
+  const [clipPreview, setClipPreview] = useState<string | null>(null);
   const [clipPrompt, setClipPrompt] = useState("");
   const [clip, setClip] = useState<{ id: string; kind: "mp4" | "frames" } | null>(null);
 
@@ -144,6 +162,17 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
   useEffect(() => {
     setColorUid(colors[0]?.uid || "");
   }, [blank?.id, colors]);
+
+  useEffect(() => {
+    return () => {
+      if (clipPreview) URL.revokeObjectURL(clipPreview);
+    };
+  }, [clipPreview]);
+
+  function chooseClipFile(file: File | null) {
+    setClipFile(file);
+    setClipPreview(file ? URL.createObjectURL(file) : null);
+  }
 
   useEffect(() => {
     void api<DeskStatus & { pollinationsKeySet: boolean }>("/api/prints/row")
@@ -717,6 +746,9 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
                 {desk.videos[design.id] === "frames" ? (
                   <FrameSequence src={clipSrc(design.id)} alt={`${design.title} frame sequence`} />
                 ) : null}
+                {desk.videos[design.id] === "frames" ? (
+                  <p className="text-sm leading-5">{MISSING_FFMPEG_NOTE}</p>
+                ) : null}
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
@@ -728,6 +760,7 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
                     {busy === `video:${design.id}` ? <Loader2 className="animate-spin" /> : null}
                     Make mockup video
                   </Button>
+                  {desk.videos[design.id] === "mp4" ? <VideoDownload id={design.id} /> : null}
                   <Button
                     type="button"
                     size="sm"
@@ -808,8 +841,8 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
         <p className="font-medium">Mockup video</p>
         <p className="text-sm leading-6 text-muted-foreground">
           Add an image and a prompt. The prompt sets the move: zoom in, zoom out, left, right, up, or down.
-          The desk writes a 1080×1920 video from that image. If that encoder is not on this machine, the
-          desk plays a frame sequence on this page. Download is the video file.
+          The desk writes a 1080×1920 video from that image. After Make video, the player and download
+          sit under the still.
         </p>
         <div>
           <Label htmlFor="clip-image">Image</Label>
@@ -817,7 +850,7 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
             id="clip-image"
             type="file"
             accept="image/png,image/jpeg,image/webp"
-            onChange={(event) => setClipFile(event.target.files?.[0] || null)}
+            onChange={(event) => chooseClipFile(event.target.files?.[0] || null)}
           />
         </div>
         <div>
@@ -834,6 +867,17 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
           {busy === "clip" ? <Loader2 className="animate-spin" /> : null}
           Make video
         </Button>
+        {clipPreview ? (
+          <div className="flex flex-wrap items-start gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={clipPreview}
+              alt="Chosen still"
+              className="aspect-[9/16] w-full max-w-xs rounded-md border border-border object-contain"
+            />
+            {clip?.kind === "frames" ? <p className="max-w-xs text-sm leading-6">{MISSING_FFMPEG_NOTE}</p> : null}
+          </div>
+        ) : null}
         {clip?.kind === "mp4" ? (
           <>
             <video
