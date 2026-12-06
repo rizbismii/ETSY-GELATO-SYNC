@@ -3,12 +3,12 @@ import { GELATO_COUNTRY_CODES } from "./gelato-countries.ts";
 
 /** Shop home. Purchase events stay on this URL. */
 export const META_ADS_SHOP_URL = "https://fernora.nz";
-/** Click destination: the Fern Star bag already published on the shop. */
+/** Click destination: the Merry Christmas Santa Graphic T-Shirt on the shop. */
 export const META_ADS_LANDING_URL =
-  "https://fernora.nz/products/copy-of-purple-floral-waterproof-travel-bag-leakproof-duffle-with-vibrant-orchid-lily-print";
+  "https://fernora.nz/products/merry-christmas-santa-graphic-t-shirt";
 /** Clear square product photo from fernora.nz. Meta saves this into the ad account image library. */
 export const META_ADS_IMAGE_URL =
-  "https://fernora.nz/cdn/shop/files/1826055067722872459_2048.jpg";
+  "https://fernora.nz/cdn/shop/files/20261206080509-1f1f14bc-12d7-6494-b83f-0ae2190d5586.png";
 export const META_ADS_CAMPAIGN_NAME = "Fernora · Pressroom";
 export const META_ADS_ADSET_NAME = "Fernora storefront · NZ AU";
 export const META_ADS_AD_NAME = "Fernora · fernora.nz";
@@ -72,6 +72,11 @@ export function metaAdTargeting() {
     geo_locations: { countries: [...META_ADS_COUNTRIES] },
     age_min: 25,
     age_max: 65,
+    // Manual placements only: Facebook Feed, Facebook Reels, Instagram Feed, Instagram Reels.
+    // stream is Instagram Feed. Other positions stay off so Advantage+ placements do not add them.
+    publisher_platforms: ["facebook", "instagram"],
+    facebook_positions: ["feed", "facebook_reels"],
+    instagram_positions: ["stream", "reels"],
     // Keep the saved country list. Do not hand the audience to Advantage+.
     targeting_automation: { advantage_audience: 0 },
   };

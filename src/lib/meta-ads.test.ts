@@ -50,7 +50,10 @@ test("Meta daily budget stays on a low cap", () => {
   assert.equal(clampMetaDailyBudget(99), META_ADS_DAILY_BUDGET_MAX);
   assert.equal(dailyBudgetToMinor(5), 500);
   assert.equal(META_ADS_SHOP_URL, "https://fernora.nz");
-  assert.match(META_ADS_LANDING_URL, /^https:\/\/fernora\.nz\/products\/copy-of-purple-floral/);
+  assert.equal(
+    META_ADS_LANDING_URL,
+    "https://fernora.nz/products/merry-christmas-santa-graphic-t-shirt",
+  );
 });
 
 test("Etsy Offsite Ads stay opted out and CPC Ads are not activated", () => {
@@ -157,10 +160,16 @@ test("ad creative uses the Fern Star bag photo and the shipping countries", () =
   assert.equal(link.picture, META_ADS_IMAGE_URL);
   assert.equal(link.link, META_ADS_LANDING_URL);
   assert.equal(link.name, "Fern Star Waterproof Travel Bag");
-  assert.match(META_ADS_IMAGE_URL, /^https:\/\/fernora\.nz\/cdn\/shop\/files\/1826055067722872459_2048\.jpg$/);
+  assert.equal(
+    META_ADS_IMAGE_URL,
+    "https://fernora.nz/cdn/shop/files/20261206080509-1f1f14bc-12d7-6494-b83f-0ae2190d5586.png",
+  );
   assert.equal(story.instagram_user_id, "ig_9");
   assert.equal(metaAdStorySpec({ pageId: "123" }).instagram_user_id, undefined);
   const targeting = metaAdTargeting();
+  assert.deepEqual(targeting.publisher_platforms, ["facebook", "instagram"]);
+  assert.deepEqual(targeting.facebook_positions, ["feed", "facebook_reels"]);
+  assert.deepEqual(targeting.instagram_positions, ["stream", "reels"]);
   assert.equal(targeting.targeting_automation.advantage_audience, 0);
   assert.equal(targeting.age_min, 25);
   assert.equal(targeting.age_max, 65);
