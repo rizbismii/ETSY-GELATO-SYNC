@@ -125,6 +125,14 @@ export async function readDeskClip(root: string, id: string): Promise<DeskClip |
   return readNamedClip(root, id, "frames");
 }
 
+/** A download is the mp4 only. A frame sequence stays on the desk and is not a file to save. */
+export function mp4Download(clip: DeskClip) {
+  if (clip.kind !== "mp4") return null;
+  const filename = `${clip.id}.mp4`;
+  if (!VIDEO_NAME.test(filename)) return null;
+  return { bytes: clip.bytes, type: "video/mp4" as const, filename };
+}
+
 async function readNamedClip(root: string, id: string, kind: "mp4" | "frames"): Promise<DeskClip | null> {
   const file = kind === "mp4" ? `${id}.mp4` : `${id}.frames.json`;
   try {

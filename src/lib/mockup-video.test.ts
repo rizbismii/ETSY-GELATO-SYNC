@@ -15,6 +15,7 @@ import {
   makeCardMockupVideo,
   makePromptMockupVideo,
   motionFromPrompt,
+  mp4Download,
   readDeskClip,
   resolveDeskVideo,
   writeMockupClip,
@@ -169,6 +170,8 @@ test("a missing ffmpeg writes a frame sequence the desk can play", async () => {
   const frame = await sharp(Buffer.from(body.frames?.[0] || "", "base64")).metadata();
   assert.equal(frame.width, 1080);
   assert.equal(frame.height, 1920);
+  assert.ok(clip);
+  assert.equal(mp4Download(clip), null);
   assert.equal(existsSync(resolveDeskVideo(root, "prompt-abcdef12.mp4")), false);
   assert.equal(await readFile(path.join(catalog, "print-poster.png"), "utf8"), "keep-catalog");
   await assert.rejects(
@@ -359,7 +362,16 @@ test("the prints page reviews a clip on the card and does not post reels by itse
   assert.match(client, /Prepare for reels/);
   assert.match(client, /<video/);
   assert.match(client, /Download/);
+  assert.match(client, /download=\{`\$\{clip\.id\}\.mp4`\}/);
+  const form = client.slice(client.indexOf(">Mockup video<"), client.indexOf("Submit sends only"));
+  assert.match(form, /clip\?\.kind === "mp4"[\s\S]*Download/);
+  assert.doesNotMatch(form, /kind === "frames"[\s\S]*Download/);
   assert.match(client, /Make video/);
+  assert.match(videoRoute, /mp4Download/);
+  assert.match(videoRoute, /"Content-Type": file\.type/);
+  assert.match(videoLib, /type: "video\/mp4"/);
+  assert.match(videoRoute, /filename="\$\{file\.filename\}"/);
+  assert.doesNotMatch(videoRoute, /frames\.json/);
   assert.doesNotMatch(client, /ffmpeg/i);
   assert.doesNotMatch(client, /from ["']@\/lib\/mockup/);
   assert.match(client, /onClick=\{\(\) => void onReels\(design\.id\)\}/);
@@ -417,6 +429,11 @@ test("ffmpeg encodes an mp4 when the binary is on PATH", { timeout: 20_000 }, as
     );
   });
   assert.equal(size, "1080x1920");
+  assert.ok(clip);
+  const download = mp4Download(clip);
+  assert.equal(download?.type, "video/mp4");
+  assert.equal(download?.filename, "prompt-ff001122.mp4");
+  assert.deepEqual(download?.bytes, clip.bytes);
   assert.equal(await readFile(path.join(catalog, "print-poster.png"), "utf8"), "keep-catalog");
   assert.equal(existsSync(path.join(root, "public", "catalog", "prompt-ff001122.mp4")), false);
 });

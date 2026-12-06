@@ -809,7 +809,7 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
         <p className="text-sm leading-6 text-muted-foreground">
           Add an image and a prompt. The prompt sets the move: zoom in, zoom out, left, right, up, or down.
           The desk writes a 1080×1920 video from that image. If that encoder is not on this machine, the
-          desk plays a frame sequence at the same size. The file stays on this desk.
+          desk plays a frame sequence on this page. Download is the video file.
         </p>
         <div>
           <Label htmlFor="clip-image">Image</Label>
@@ -835,25 +835,30 @@ export function PrintsClient({ pollinationsKeySet }: { pollinationsKeySet: boole
           Make video
         </Button>
         {clip?.kind === "mp4" ? (
-          <video
-            key={`${clip.id}-${stamp}`}
-            src={clipSrc(clip.id)}
-            aria-label="Prompt mockup video"
-            controls
-            playsInline
-            className="aspect-[9/16] w-full max-w-xs rounded-md bg-black object-contain"
-          />
+          <>
+            <video
+              key={`${clip.id}-${stamp}`}
+              src={clipSrc(clip.id)}
+              aria-label="Prompt mockup video"
+              controls
+              playsInline
+              className="aspect-[9/16] w-full max-w-xs rounded-md bg-black object-contain"
+            />
+            <Button
+              nativeButton={false}
+              variant="outline"
+              render={
+                <a
+                  href={`/api/prints/row/video?id=${encodeURIComponent(clip.id)}&download=1`}
+                  download={`${clip.id}.mp4`}
+                />
+              }
+            >
+              Download
+            </Button>
+          </>
         ) : null}
         {clip?.kind === "frames" ? <FrameSequence src={clipSrc(clip.id)} alt="Prompt frame sequence" /> : null}
-        {clip ? (
-          <Button
-            nativeButton={false}
-            variant="outline"
-            render={<a href={`/api/prints/row/video?id=${encodeURIComponent(clip.id)}&download=1`} download />}
-          >
-            Download
-          </Button>
-        ) : null}
       </form>
 
       <div className="space-y-3">
