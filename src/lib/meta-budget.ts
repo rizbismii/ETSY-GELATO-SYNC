@@ -86,9 +86,9 @@ export function metaAdStorySpec(input: { pageId: string; instagramUserId?: strin
   const storySpec: Record<string, unknown> = {
     page_id: input.pageId,
     link_data: {
-      message: "Fern Star waterproof travel bag, with ferns, stars, and hearts.",
+      message: "Merry Christmas Santa Graphic T-Shirt.",
       link: META_ADS_LANDING_URL,
-      name: "Fern Star Waterproof Travel Bag",
+      name: "Merry Christmas Santa Graphic T-Shirt",
       description: "Made to order. Checkout ships to the country you choose.",
       picture: META_ADS_IMAGE_URL,
       call_to_action: { type: "SHOP_NOW", value: { link: META_ADS_LANDING_URL } },

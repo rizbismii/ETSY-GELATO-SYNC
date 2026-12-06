@@ -154,12 +154,13 @@ test("pickMetaIds keeps saved Fernora IDs and fills Instagram from the Page", ()
   assert.equal(picked.instagramUserId, "ig_1");
 });
 
-test("ad creative uses the Fern Star bag photo and the shipping countries", () => {
+test("ad creative uses the Santa shirt photo and the shipping countries", () => {
   const story = metaAdStorySpec({ pageId: "123", instagramUserId: "ig_9" });
-  const link = story.link_data as { picture?: string; link?: string; name?: string };
+  const link = story.link_data as { picture?: string; link?: string; name?: string; message?: string };
   assert.equal(link.picture, META_ADS_IMAGE_URL);
   assert.equal(link.link, META_ADS_LANDING_URL);
-  assert.equal(link.name, "Fern Star Waterproof Travel Bag");
+  assert.equal(link.name, "Merry Christmas Santa Graphic T-Shirt");
+  assert.equal(link.message, "Merry Christmas Santa Graphic T-Shirt.");
   assert.equal(
     META_ADS_IMAGE_URL,
     "https://fernora.nz/cdn/shop/files/20261206080509-1f1f14bc-12d7-6494-b83f-0ae2190d5586.png",
@@ -180,6 +181,10 @@ test("ad creative uses the Fern Star bag photo and the shipping countries", () =
   assert.ok(META_ADS_COUNTRIES.includes("GB"));
   assert.ok(META_ADS_COUNTRIES.includes("DE"));
   const source = readFileSync(new URL("./meta-ads.ts", import.meta.url), "utf8");
+  const budget = readFileSync(new URL("./meta-budget.ts", import.meta.url), "utf8");
+  assert.match(source, /Merry Christmas Santa Graphic T-Shirt/);
+  assert.doesNotMatch(source, /Fern Star|travel bag/i);
+  assert.doesNotMatch(budget, /Fern Star|travel bag/i);
   assert.match(source, /metaAdStorySpec/);
   assert.match(source, /metaAdTargeting/);
   assert.match(source, /creativeImageUrl !== META_ADS_IMAGE_URL/);
