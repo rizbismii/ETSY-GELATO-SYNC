@@ -244,7 +244,7 @@ test("the first load clears older desk copies once and leaves the live catalog",
   assert.match(client, /Make mockup video/);
   assert.match(client, /Prepare for reels/);
   assert.match(client, /Download/);
-  assert.doesNotMatch(client, /ffmpeg/i);
+  assert.match(client, /ffmpeg is not on this machine/);
   assert.doesNotMatch(page, /publish\.json/);
 });
 
