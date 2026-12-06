@@ -286,8 +286,8 @@ export async function upsertMetaCampaign(input: { dailyBudget?: number; live?: b
         creativeImageUrl = META_ADS_IMAGE_URL;
         notes.push(
           ping.instagramUserId
-            ? "Ad creative uses the Fern Star bag photo on Facebook and Instagram."
-            : "Ad creative uses the Fern Star bag photo.",
+            ? "Ad creative uses the Merry Christmas Santa Graphic T-Shirt photo on Facebook and Instagram."
+            : "Ad creative uses the Merry Christmas Santa Graphic T-Shirt photo.",
         );
       }
       if (!adId && creativeId) {
@@ -307,7 +307,7 @@ export async function upsertMetaCampaign(input: { dailyBudget?: number; live?: b
           method: "POST",
           body: { creative: { creative_id: creativeId }, status },
         });
-        notes.push("Live ad now uses the Fern Star bag photo.");
+        notes.push("Live ad now uses the Merry Christmas Santa Graphic T-Shirt photo.");
       } else if (adId) {
         await graph(`/${adId}`, { method: "POST", body: { status } });
       }
