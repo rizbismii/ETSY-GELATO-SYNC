@@ -1,4 +1,4 @@
-import { makeCardMockupVideo, makePromptMockupVideo, readDeskClip } from "@/lib/mockup-video";
+import { makeCardMockupVideo, makePromptMockupVideo, mp4Download, readDeskClip } from "@/lib/mockup-video";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -9,14 +9,20 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const clip = await readDeskClip(process.cwd(), url.searchParams.get("id") || "");
     if (!clip) return Response.json({ error: "No mockup video for this design yet." }, { status: 404 });
-    const headers: Record<string, string> = {
-      "Content-Type": clip.type,
-      "Cache-Control": "no-store",
-    };
     if (url.searchParams.get("download") === "1") {
-      headers["Content-Disposition"] = `attachment; filename="${clip.file}"`;
+      const file = mp4Download(clip);
+      if (!file) return Response.json({ error: "No video file for this design yet." }, { status: 404 });
+      return new Response(Buffer.from(file.bytes), {
+        headers: {
+          "Content-Type": file.type,
+          "Content-Disposition": `attachment; filename="${file.filename}"`,
+          "Cache-Control": "no-store",
+        },
+      });
     }
-    return new Response(Buffer.from(clip.bytes), { headers });
+    return new Response(Buffer.from(clip.bytes), {
+      headers: { "Content-Type": clip.type, "Cache-Control": "no-store" },
+    });
   } catch (error) {
     return Response.json({ error: (error as Error).message }, { status: 400 });
   }
