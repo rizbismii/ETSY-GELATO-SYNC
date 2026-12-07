@@ -1,19 +1,22 @@
 import crypto from "node:crypto";
-import { GELATO_COUNTRY_CODES } from "./gelato-countries.ts";
 
 /** Shop home. Purchase events stay on this URL. */
 export const META_ADS_SHOP_URL = "https://fernora.nz";
 /** Click destination: the Merry Christmas Santa Graphic T-Shirt on the shop. */
 export const META_ADS_LANDING_URL =
   "https://fernora.nz/products/merry-christmas-santa-graphic-t-shirt";
-/** Clear square product photo from fernora.nz. Meta saves this into the ad account image library. */
+/** Clear square product photo from fernora.nz. Used as the video thumbnail. */
 export const META_ADS_IMAGE_URL =
   "https://fernora.nz/cdn/shop/files/20261206080509-1f1f14bc-12d7-6494-b83f-0ae2190d5586.png";
+/** Desk file whose bytes are the Santa tee video creative. */
+export const META_ADS_VIDEO_PATH = "data/ads/merry-christmas-santa-graphic-t-shirt.mp4";
+/** That file already uploaded on the Pressroom ad account. */
+export const META_ADS_VIDEO_ID = "1477329673758990";
 export const META_ADS_CAMPAIGN_NAME = "Fernora · Pressroom";
 export const META_ADS_ADSET_NAME = "Fernora storefront · NZ AU";
 export const META_ADS_AD_NAME = "Fernora · fernora.nz";
-/** Countries fernora.nz already ships to. Same list as checkout. */
-export const META_ADS_COUNTRIES = GELATO_COUNTRY_CODES;
+/** Paid delivery for this ad: Australia, Canada, the United States, and New Zealand. */
+export const META_ADS_COUNTRIES = ["AU", "CA", "US", "NZ"];
 /** Shown on EU ads: the brand the ad promotes, and the business that pays. */
 export const META_ADS_DSA_BENEFICIARY = "Fernora";
 export const META_ADS_DSA_PAYOR = "Fernora";
@@ -21,15 +24,25 @@ export const META_ADS_DSA_PAYOR = "Fernora";
 export const META_ADS_BUSINESS_ID = "1613821157193235";
 
 export function metaAdSetRegulation() {
-  return {
+  const regulation: {
+    dsa_beneficiary: string;
+    dsa_payor: string;
+    regional_regulated_categories: string[];
+    regional_regulation_identities: Record<string, string>;
+  } = {
     dsa_beneficiary: META_ADS_DSA_BENEFICIARY,
     dsa_payor: META_ADS_DSA_PAYOR,
-    regional_regulated_categories: ["SINGAPORE_UNIVERSAL"],
-    regional_regulation_identities: {
+    regional_regulated_categories: [],
+    regional_regulation_identities: {},
+  };
+  if (META_ADS_COUNTRIES.includes("SG")) {
+    regulation.regional_regulated_categories = ["SINGAPORE_UNIVERSAL"];
+    regulation.regional_regulation_identities = {
       singapore_universal_beneficiary: META_ADS_BUSINESS_ID,
       singapore_universal_payer: META_ADS_BUSINESS_ID,
-    },
-  };
+    };
+  }
+  return regulation;
 }
 /** Default daily cap in the ad-account currency (whole units). */
 export const META_ADS_DAILY_BUDGET_DEFAULT = 5;
@@ -82,15 +95,15 @@ export function metaAdTargeting() {
   };
 }
 
-export function metaAdStorySpec(input: { pageId: string; instagramUserId?: string }) {
+export function metaAdVideoStorySpec(input: { pageId: string; instagramUserId?: string; videoId?: string }) {
   const storySpec: Record<string, unknown> = {
     page_id: input.pageId,
-    link_data: {
+    video_data: {
+      video_id: input.videoId || META_ADS_VIDEO_ID,
+      title: "Merry Christmas Santa Graphic T-Shirt",
       message: "Merry Christmas Santa Graphic T-Shirt.",
-      link: META_ADS_LANDING_URL,
-      name: "Merry Christmas Santa Graphic T-Shirt",
-      description: "Made to order. Checkout ships to the country you choose.",
-      picture: META_ADS_IMAGE_URL,
+      link_description: "Made to order. Checkout ships to the country you choose.",
+      image_url: META_ADS_IMAGE_URL,
       call_to_action: { type: "SHOP_NOW", value: { link: META_ADS_LANDING_URL } },
     },
   };

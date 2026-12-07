@@ -9,11 +9,12 @@ import {
   META_ADS_ADSET_NAME,
   META_ADS_CAMPAIGN_NAME,
   META_ADS_DAILY_BUDGET_DEFAULT,
-  META_ADS_IMAGE_URL,
   META_ADS_LANDING_URL,
+  META_ADS_VIDEO_ID,
+  META_ADS_VIDEO_PATH,
   metaAdSetRegulation,
-  metaAdStorySpec,
   metaAdTargeting,
+  metaAdVideoStorySpec,
   metaPurchasePayload,
   normalizeAdAccountId,
   normalizePixelId,
@@ -261,33 +262,38 @@ export async function upsertMetaCampaign(input: { dailyBudget?: number; live?: b
     });
     notes.push(`Ad set budget set to ${dailyBudget} ${ping.currency}/day.`);
   } else {
-    notes.push(`Ad set created at ${dailyBudget} ${ping.currency}/day for the countries fernora.nz ships to.`);
+    notes.push(
+      `Ad set created at ${dailyBudget} ${ping.currency}/day for Australia, Canada, the United States, and New Zealand.`,
+    );
   }
 
   let creativeId = current.creativeId;
   let adId = current.adId;
-  let creativeImageUrl = current.creativeImageUrl;
+  let creativeVideoId = current.creativeVideoId;
   if (ping.pageId) {
     try {
-      const storyChanged =
-        creativeImageUrl !== META_ADS_IMAGE_URL || current.landingUrl !== META_ADS_LANDING_URL;
+      if (!META_ADS_VIDEO_ID) {
+        throw new Error(`Upload ${META_ADS_VIDEO_PATH} before saving the Santa tee ad`);
+      }
+      const storyChanged = creativeVideoId !== META_ADS_VIDEO_ID || current.landingUrl !== META_ADS_LANDING_URL;
       if (!creativeId || storyChanged) {
         const created = await graph<{ id: string }>(`/${accountId}/adcreatives`, {
           method: "POST",
           body: {
             name: META_ADS_AD_NAME,
-            object_story_spec: metaAdStorySpec({
+            object_story_spec: metaAdVideoStorySpec({
               pageId: ping.pageId,
               instagramUserId: ping.instagramUserId,
+              videoId: META_ADS_VIDEO_ID,
             }),
           },
         });
         creativeId = created.id;
-        creativeImageUrl = META_ADS_IMAGE_URL;
+        creativeVideoId = META_ADS_VIDEO_ID;
         notes.push(
           ping.instagramUserId
-            ? "Ad creative uses the Merry Christmas Santa Graphic T-Shirt photo on Facebook and Instagram."
-            : "Ad creative uses the Merry Christmas Santa Graphic T-Shirt photo.",
+            ? "Ad creative uses the Merry Christmas Santa Graphic T-Shirt video on Facebook and Instagram."
+            : "Ad creative uses the Merry Christmas Santa Graphic T-Shirt video.",
         );
       }
       if (!adId && creativeId) {
@@ -307,7 +313,7 @@ export async function upsertMetaCampaign(input: { dailyBudget?: number; live?: b
           method: "POST",
           body: { creative: { creative_id: creativeId }, status },
         });
-        notes.push("Live ad now uses the Merry Christmas Santa Graphic T-Shirt photo.");
+        notes.push("Live ad now uses the Merry Christmas Santa Graphic T-Shirt video.");
       } else if (adId) {
         await graph(`/${adId}`, { method: "POST", body: { status } });
       }
@@ -338,7 +344,7 @@ export async function upsertMetaCampaign(input: { dailyBudget?: number; live?: b
     adSetId,
     adId,
     creativeId,
-    creativeImageUrl,
+    creativeVideoId,
     dailyBudget,
     currency: ping.currency,
     landingUrl: META_ADS_LANDING_URL,
