@@ -201,6 +201,8 @@ export type MetaAdsCampaign = {
   creativeId?: string;
   /** Picture URL baked into creativeId. A missing or different URL means build a new creative. */
   creativeImageUrl?: string;
+  /** Ad-account video id baked into creativeId. */
+  creativeVideoId?: string;
   dailyBudget: number;
   currency?: string;
   landingUrl: string;

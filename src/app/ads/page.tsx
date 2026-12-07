@@ -395,8 +395,10 @@ export default function AdsPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-xs leading-5 text-muted-foreground">
-              Traffic campaign to {data.landingUrl}, ages 25–65 in the countries fernora.nz ships to. Paid
-              Shopify orders send a Purchase event back to the Pixel from Pressroom.
+              Traffic campaign to {data.landingUrl}, ages 25–65 in Australia, Canada, the United
+              States, and New Zealand. Placements are Facebook Feed, Facebook Reels, Instagram Feed,
+              and Instagram Reels. Paid Shopify orders send a Purchase event back to the Pixel from
+              Pressroom.
             </p>
             <div className="space-y-1">
               <Label htmlFor="meta-budget">Daily budget ({currency})</Label>
