@@ -7,14 +7,20 @@ import {
   dailyBudgetToMinor,
   META_ADS_AD_NAME,
   META_ADS_ADSET_NAME,
+  META_ADS_BILLING_EVENT,
+  META_ADS_BLOCKED_ACCOUNT_ID,
   META_ADS_CAMPAIGN_NAME,
+  META_ADS_CREATIVE_ID,
   META_ADS_DAILY_BUDGET_DEFAULT,
-  META_ADS_IMAGE_URL,
   META_ADS_LANDING_URL,
+  META_ADS_OBJECTIVE,
+  META_ADS_OPTIMIZATION_GOAL,
+  META_ADS_VIDEO_ID,
   metaAdSetRegulation,
   metaAdStorySpec,
   metaAdTargeting,
   metaPurchasePayload,
+  metaPurchasePromotedObject,
   normalizeAdAccountId,
   normalizePixelId,
   type MetaGraphAssets,
@@ -25,14 +31,20 @@ export {
   dailyBudgetToMinor,
   META_ADS_AD_NAME,
   META_ADS_ADSET_NAME,
+  META_ADS_BILLING_EVENT,
+  META_ADS_BLOCKED_ACCOUNT_ID,
   META_ADS_CAMPAIGN_NAME,
+  META_ADS_CREATIVE_ID,
   META_ADS_DAILY_BUDGET_DEFAULT,
-  META_ADS_IMAGE_URL,
   META_ADS_DAILY_BUDGET_MAX,
   META_ADS_DAILY_BUDGET_MIN,
   META_ADS_LANDING_URL,
+  META_ADS_OBJECTIVE,
+  META_ADS_OPTIMIZATION_GOAL,
+  META_ADS_VIDEO_ID,
   metaPixelSnippet,
   metaPurchasePayload,
+  metaPurchasePromotedObject,
   normalizeAdAccountId,
   normalizePixelId,
   pickMetaIds,
@@ -193,25 +205,41 @@ async function saveMetaCampaign(patch: Partial<MetaAdsCampaign>) {
 export async function upsertMetaCampaign(input: { dailyBudget?: number; live?: boolean }) {
   const accountId = normalizeAdAccountId((await getCredentials()).meta?.adAccountId);
   if (!accountId) throw new Error("Save the Meta ad account ID first");
+  if (accountId === META_ADS_BLOCKED_ACCOUNT_ID) throw new Error("Pressroom does not use this ad account");
   const ping = await pingMetaAds();
+  const pixelId = ping.pixelId || "";
+  if (!pixelId) throw new Error("Save a Meta pixel ID before purchase optimization");
   const dailyBudget = clampMetaDailyBudget(input.dailyBudget ?? (await readMetaCampaign()).dailyBudget);
   const current = await readMetaCampaign();
   const status = input.live ? "ACTIVE" : "PAUSED";
   const notes: string[] = [];
+  const promotedObject = metaPurchasePromotedObject(pixelId);
+  const targeting = metaAdTargeting();
 
-  const existingCampaigns = await graph<{ data?: Array<{ id: string; name?: string }> }>(`/${accountId}/campaigns`, {
-    search: { fields: "id,name", limit: "25" },
-  });
-  const namedCampaignId = existingCampaigns.data?.find((row) => row.name === META_ADS_CAMPAIGN_NAME)?.id;
-  const campaignId =
-    current.campaignId ||
-    namedCampaignId ||
-    (
+  const existingCampaigns = await graph<{ data?: Array<{ id: string; name?: string; objective?: string }> }>(
+    `/${accountId}/campaigns`,
+    { search: { fields: "id,name,objective", limit: "25" } },
+  );
+  let storedObjective = existingCampaigns.data?.find((row) => row.id === current.campaignId)?.objective || "";
+  if (current.campaignId && !storedObjective) {
+    try {
+      const row = await graph<{ objective?: string }>(`/${current.campaignId}`, { search: { fields: "objective" } });
+      storedObjective = row.objective || "";
+    } catch {
+      storedObjective = "";
+    }
+  }
+  const salesNamed = existingCampaigns.data?.find(
+    (row) => row.name === META_ADS_CAMPAIGN_NAME && row.objective === META_ADS_OBJECTIVE,
+  );
+  let campaignId = (storedObjective === META_ADS_OBJECTIVE ? current.campaignId : salesNamed?.id) || "";
+  if (!campaignId) {
+    campaignId = (
       await graph<{ id: string }>(`/${accountId}/campaigns`, {
         method: "POST",
         body: {
           name: META_ADS_CAMPAIGN_NAME,
-          objective: "OUTCOME_TRAFFIC",
+          objective: META_ADS_OBJECTIVE,
           status: "PAUSED",
           special_ad_categories: [],
           // Ad-set daily cap (not CBO). False keeps the 5/day limit on this one ad set.
@@ -219,58 +247,75 @@ export async function upsertMetaCampaign(input: { dailyBudget?: number; live?: b
         },
       })
     ).id;
-  notes.push(current.campaignId ? "Campaign already on this ad account." : "Created the Fernora · Pressroom campaign.");
+    notes.push("Created the Fernora · Pressroom purchase campaign.");
+  } else {
+    notes.push("Campaign already on this ad account.");
+  }
 
-  const targeting = metaAdTargeting();
-  const existingAdSets = await graph<{ data?: Array<{ id: string; name?: string; campaign_id?: string }> }>(
-    `/${accountId}/adsets`,
-    { search: { fields: "id,name,campaign_id", limit: "25" } },
+  const existingAdSets = await graph<{
+    data?: Array<{ id: string; name?: string; campaign_id?: string; optimization_goal?: string }>;
+  }>(`/${accountId}/adsets`, {
+    search: { fields: "id,name,campaign_id,optimization_goal", limit: "25" },
+  });
+  let storedAdSet = existingAdSets.data?.find((row) => row.id === current.adSetId);
+  if (current.adSetId && !storedAdSet) {
+    try {
+      storedAdSet = await graph<{ id: string; name?: string; campaign_id?: string; optimization_goal?: string }>(
+        `/${current.adSetId}`,
+        { search: { fields: "id,name,campaign_id,optimization_goal" } },
+      );
+    } catch {
+      storedAdSet = undefined;
+    }
+  }
+  const purchaseNamed = existingAdSets.data?.find(
+    (row) =>
+      row.name === META_ADS_ADSET_NAME &&
+      row.campaign_id === campaignId &&
+      row.optimization_goal === META_ADS_OPTIMIZATION_GOAL,
   );
-  const namedAdSetId = existingAdSets.data?.find(
-    (row) => row.name === META_ADS_ADSET_NAME && row.campaign_id === campaignId,
-  )?.id;
-  const adSetId =
-    current.adSetId ||
-    namedAdSetId ||
-    (
+  const storedAdSetIsPurchase =
+    storedAdSet?.campaign_id === campaignId && storedAdSet.optimization_goal === META_ADS_OPTIMIZATION_GOAL;
+  let adSetId = (storedAdSetIsPurchase ? current.adSetId : purchaseNamed?.id) || "";
+  const adSetBody = {
+    daily_budget: dailyBudgetToMinor(dailyBudget),
+    billing_event: META_ADS_BILLING_EVENT,
+    optimization_goal: META_ADS_OPTIMIZATION_GOAL,
+    bid_strategy: "LOWEST_COST_WITHOUT_CAP",
+    destination_type: "WEBSITE",
+    promoted_object: promotedObject,
+    ...metaAdSetRegulation(),
+    targeting,
+    status,
+  };
+  const createdAdSet = !adSetId;
+  if (!adSetId) {
+    adSetId = (
       await graph<{ id: string }>(`/${accountId}/adsets`, {
         method: "POST",
         body: {
           name: META_ADS_ADSET_NAME,
           campaign_id: campaignId,
-          daily_budget: dailyBudgetToMinor(dailyBudget),
-          billing_event: "IMPRESSIONS",
-          optimization_goal: "LINK_CLICKS",
-          bid_strategy: "LOWEST_COST_WITHOUT_CAP",
-          destination_type: "WEBSITE",
-          ...metaAdSetRegulation(),
-          targeting,
+          ...adSetBody,
           status: "PAUSED",
         },
       })
     ).id;
-  if (current.adSetId) {
-    await graph(`/${adSetId}`, {
-      method: "POST",
-      body: {
-        daily_budget: dailyBudgetToMinor(dailyBudget),
-        ...metaAdSetRegulation(),
-        targeting,
-        status,
-      },
-    });
-    notes.push(`Ad set budget set to ${dailyBudget} ${ping.currency}/day.`);
-  } else {
-    notes.push(`Ad set created at ${dailyBudget} ${ping.currency}/day for the countries fernora.nz ships to.`);
   }
+  await graph(`/${adSetId}`, { method: "POST", body: adSetBody });
+  notes.push(
+    createdAdSet
+      ? `Ad set created at ${dailyBudget} ${ping.currency}/day for AU, CA, US, and NZ.`
+      : `Ad set budget set to ${dailyBudget} ${ping.currency}/day.`,
+  );
 
-  let creativeId = current.creativeId;
+  const videoLocked = current.creativeImageUrl === META_ADS_VIDEO_ID && Boolean(current.creativeId);
+  let creativeId = videoLocked ? current.creativeId : META_ADS_CREATIVE_ID;
   let adId = current.adId;
-  let creativeImageUrl = current.creativeImageUrl;
+  let creativeImageUrl = videoLocked ? META_ADS_VIDEO_ID : current.creativeImageUrl;
   if (ping.pageId) {
     try {
-      const storyChanged =
-        creativeImageUrl !== META_ADS_IMAGE_URL || current.landingUrl !== META_ADS_LANDING_URL;
+      const storyChanged = current.landingUrl !== META_ADS_LANDING_URL;
       if (!creativeId || storyChanged) {
         const created = await graph<{ id: string }>(`/${accountId}/adcreatives`, {
           method: "POST",
@@ -283,12 +328,21 @@ export async function upsertMetaCampaign(input: { dailyBudget?: number; live?: b
           },
         });
         creativeId = created.id;
-        creativeImageUrl = META_ADS_IMAGE_URL;
         notes.push(
           ping.instagramUserId
-            ? "Ad creative uses the Merry Christmas Santa Graphic T-Shirt photo on Facebook and Instagram."
-            : "Ad creative uses the Merry Christmas Santa Graphic T-Shirt photo.",
+            ? "Ad creative uses the Merry Christmas Santa Graphic T-Shirt video on Facebook and Instagram."
+            : "Ad creative uses the Merry Christmas Santa Graphic T-Shirt video.",
         );
+      }
+      if (adId) {
+        const existingAd = await graph<{ adset_id?: string }>(`/${adId}`, { search: { fields: "adset_id" } });
+        if (existingAd.adset_id !== adSetId) adId = undefined;
+      }
+      if (!adId) {
+        const ads = await graph<{ data?: Array<{ id: string; name?: string }> }>(`/${adSetId}/ads`, {
+          search: { fields: "id,name", limit: "25" },
+        });
+        adId = ads.data?.find((row) => row.name === META_ADS_AD_NAME)?.id;
       }
       if (!adId && creativeId) {
         const created = await graph<{ id: string }>(`/${accountId}/ads`, {
@@ -302,15 +356,16 @@ export async function upsertMetaCampaign(input: { dailyBudget?: number; live?: b
         });
         adId = created.id;
         notes.push("Meta ad created and linked to Pressroom.");
-      } else if (adId && storyChanged && creativeId) {
+      } else if (adId && creativeId && (storyChanged || !videoLocked)) {
         await graph(`/${adId}`, {
           method: "POST",
           body: { creative: { creative_id: creativeId }, status },
         });
-        notes.push("Live ad now uses the Merry Christmas Santa Graphic T-Shirt photo.");
+        notes.push("Live ad uses the Merry Christmas Santa Graphic T-Shirt video.");
       } else if (adId) {
         await graph(`/${adId}`, { method: "POST", body: { status } });
       }
+      creativeImageUrl = META_ADS_VIDEO_ID;
     } catch (error) {
       notes.push((error as Error).message);
     }
@@ -323,14 +378,16 @@ export async function upsertMetaCampaign(input: { dailyBudget?: number; live?: b
     );
   }
 
-  if (current.campaignId) {
-    await graph(`/${campaignId}`, {
-      method: "POST",
-      body: {
-        status: input.live ? "ACTIVE" : "PAUSED",
-        is_adset_budget_sharing_enabled: false,
-      },
-    });
+  await graph(`/${campaignId}`, {
+    method: "POST",
+    body: {
+      status: input.live ? "ACTIVE" : "PAUSED",
+      is_adset_budget_sharing_enabled: false,
+    },
+  });
+  if (input.live && current.campaignId && current.campaignId !== campaignId) {
+    await graph(`/${current.campaignId}`, { method: "POST", body: { status: "PAUSED" } });
+    notes.push("Paused the previous link-click campaign so only the purchase ad spends.");
   }
 
   const saved = await saveMetaCampaign({
@@ -351,9 +408,21 @@ export async function upsertMetaCampaign(input: { dailyBudget?: number; live?: b
 
 export async function pauseMetaCampaign() {
   const current = await readMetaCampaign();
+  const accountId = normalizeAdAccountId((await getCredentials()).meta?.adAccountId);
+  if (accountId === META_ADS_BLOCKED_ACCOUNT_ID) throw new Error("Pressroom does not use this ad account");
   if (current.adId) await graph(`/${current.adId}`, { method: "POST", body: { status: "PAUSED" } });
   if (current.adSetId) await graph(`/${current.adSetId}`, { method: "POST", body: { status: "PAUSED" } });
   if (current.campaignId) await graph(`/${current.campaignId}`, { method: "POST", body: { status: "PAUSED" } });
+  if (accountId) {
+    const campaigns = await graph<{ data?: Array<{ id: string; name?: string }> }>(`/${accountId}/campaigns`, {
+      search: { fields: "id,name", limit: "25" },
+    });
+    for (const row of campaigns.data || []) {
+      if (row.name === META_ADS_CAMPAIGN_NAME && row.id !== current.campaignId) {
+        await graph(`/${row.id}`, { method: "POST", body: { status: "PAUSED" } });
+      }
+    }
+  }
   return saveMetaCampaign({ status: "paused" });
 }
 

@@ -1,19 +1,29 @@
 import crypto from "node:crypto";
-import { GELATO_COUNTRY_CODES } from "./gelato-countries.ts";
 
 /** Shop home. Purchase events stay on this URL. */
 export const META_ADS_SHOP_URL = "https://fernora.nz";
 /** Click destination: the Merry Christmas Santa Graphic T-Shirt on the shop. */
 export const META_ADS_LANDING_URL =
   "https://fernora.nz/products/merry-christmas-santa-graphic-t-shirt";
-/** Clear square product photo from fernora.nz. Meta saves this into the ad account image library. */
+/** Clear square product photo from fernora.nz. Used as the video thumbnail. */
 export const META_ADS_IMAGE_URL =
   "https://fernora.nz/cdn/shop/files/20261206080509-1f1f14bc-12d7-6494-b83f-0ae2190d5586.png";
 export const META_ADS_CAMPAIGN_NAME = "Fernora · Pressroom";
 export const META_ADS_ADSET_NAME = "Fernora storefront · NZ AU";
 export const META_ADS_AD_NAME = "Fernora · fernora.nz";
-/** Countries fernora.nz already ships to. Same list as checkout. */
-export const META_ADS_COUNTRIES = GELATO_COUNTRY_CODES;
+/** Purchase campaign. An existing traffic campaign cannot change to this once it has an ad set. */
+export const META_ADS_OBJECTIVE = "OUTCOME_SALES";
+export const META_ADS_OPTIMIZATION_GOAL = "OFFSITE_CONVERSIONS";
+export const META_ADS_BILLING_EVENT = "IMPRESSIONS";
+export const META_ADS_CUSTOM_EVENT_TYPE = "PURCHASE";
+/** Story video that is delivering. The creative's top-level video_id may be a different wrapper. */
+export const META_ADS_VIDEO_ID = "1477329673758990";
+/** Live creative whose story uses META_ADS_VIDEO_ID. Reuse it so a save does not swap in a photo. */
+export const META_ADS_CREATIVE_ID = "1702936401536766";
+/** Fernora's other ad account. Pressroom must not create or edit campaigns here. */
+export const META_ADS_BLOCKED_ACCOUNT_ID = "act_1406796214350184";
+/** Pressroom spend stays in these four countries. */
+export const META_ADS_COUNTRIES = ["AU", "CA", "US", "NZ"];
 /** Shown on EU ads: the brand the ad promotes, and the business that pays. */
 export const META_ADS_DSA_BENEFICIARY = "Fernora";
 export const META_ADS_DSA_PAYOR = "Fernora";
@@ -54,6 +64,13 @@ export function normalizePixelId(value?: string | null) {
   return (value || "").replace(/\D/g, "");
 }
 
+export function metaPurchasePromotedObject(pixelId: string) {
+  return {
+    pixel_id: normalizePixelId(pixelId),
+    custom_event_type: META_ADS_CUSTOM_EVENT_TYPE,
+  };
+}
+
 export type MetaGraphPage = {
   id: string;
   name?: string;
@@ -85,12 +102,12 @@ export function metaAdTargeting() {
 export function metaAdStorySpec(input: { pageId: string; instagramUserId?: string }) {
   const storySpec: Record<string, unknown> = {
     page_id: input.pageId,
-    link_data: {
+    video_data: {
+      video_id: META_ADS_VIDEO_ID,
+      title: "Merry Christmas Santa Graphic T-Shirt",
       message: "Merry Christmas Santa Graphic T-Shirt.",
-      link: META_ADS_LANDING_URL,
-      name: "Merry Christmas Santa Graphic T-Shirt",
-      description: "Made to order. Checkout ships to the country you choose.",
-      picture: META_ADS_IMAGE_URL,
+      link_description: "Made to order. Checkout ships to the country you choose.",
+      image_url: META_ADS_IMAGE_URL,
       call_to_action: { type: "SHOP_NOW", value: { link: META_ADS_LANDING_URL } },
     },
   };
