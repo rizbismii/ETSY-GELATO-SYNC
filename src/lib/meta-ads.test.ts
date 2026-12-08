@@ -18,18 +18,23 @@ import {
 import {
   clampMetaDailyBudget,
   dailyBudgetToMinor,
+  META_ADS_CREATIVE_ID,
   META_ADS_DAILY_BUDGET_DEFAULT,
   META_ADS_DAILY_BUDGET_MAX,
   META_ADS_DAILY_BUDGET_MIN,
   META_ADS_COUNTRIES,
   META_ADS_IMAGE_URL,
   META_ADS_LANDING_URL,
+  META_ADS_OBJECTIVE,
+  META_ADS_OPTIMIZATION_GOAL,
   META_ADS_SHOP_URL,
+  META_ADS_VIDEO_ID,
   metaAdSetRegulation,
   metaAdStorySpec,
   metaAdTargeting,
   metaPixelSnippet,
   metaPurchasePayload,
+  metaPurchasePromotedObject,
   normalizeAdAccountId,
   normalizePixelId,
   pickMetaIds,
@@ -154,13 +159,24 @@ test("pickMetaIds keeps saved Fernora IDs and fills Instagram from the Page", ()
   assert.equal(picked.instagramUserId, "ig_1");
 });
 
-test("ad creative uses the Santa shirt photo and the shipping countries", () => {
+test("ad creative uses the Santa shirt video and the four delivery countries", () => {
   const story = metaAdStorySpec({ pageId: "123", instagramUserId: "ig_9" });
-  const link = story.link_data as { picture?: string; link?: string; name?: string; message?: string };
-  assert.equal(link.picture, META_ADS_IMAGE_URL);
-  assert.equal(link.link, META_ADS_LANDING_URL);
-  assert.equal(link.name, "Merry Christmas Santa Graphic T-Shirt");
-  assert.equal(link.message, "Merry Christmas Santa Graphic T-Shirt.");
+  const video = story.video_data as {
+    video_id?: string;
+    image_url?: string;
+    title?: string;
+    message?: string;
+    call_to_action?: { type?: string; value?: { link?: string } };
+  };
+  assert.equal(video.video_id, META_ADS_VIDEO_ID);
+  assert.equal(META_ADS_VIDEO_ID, "1477329673758990");
+  assert.equal(META_ADS_CREATIVE_ID, "1702936401536766");
+  assert.equal(video.image_url, META_ADS_IMAGE_URL);
+  assert.equal(video.call_to_action?.type, "SHOP_NOW");
+  assert.equal(video.call_to_action?.value?.link, META_ADS_LANDING_URL);
+  assert.equal(video.title, "Merry Christmas Santa Graphic T-Shirt");
+  assert.equal(video.message, "Merry Christmas Santa Graphic T-Shirt.");
+  assert.equal(story.link_data, undefined);
   assert.equal(
     META_ADS_IMAGE_URL,
     "https://fernora.nz/cdn/shop/files/20261206080509-1f1f14bc-12d7-6494-b83f-0ae2190d5586.png",
@@ -174,12 +190,14 @@ test("ad creative uses the Santa shirt photo and the shipping countries", () => 
   assert.equal(targeting.targeting_automation.advantage_audience, 0);
   assert.equal(targeting.age_min, 25);
   assert.equal(targeting.age_max, 65);
-  assert.equal(META_ADS_COUNTRIES.length, 49);
-  assert.ok(META_ADS_COUNTRIES.includes("NZ"));
-  assert.ok(META_ADS_COUNTRIES.includes("AU"));
-  assert.ok(META_ADS_COUNTRIES.includes("US"));
-  assert.ok(META_ADS_COUNTRIES.includes("GB"));
-  assert.ok(META_ADS_COUNTRIES.includes("DE"));
+  assert.deepEqual(targeting.geo_locations.countries, ["AU", "CA", "US", "NZ"]);
+  assert.deepEqual(META_ADS_COUNTRIES, ["AU", "CA", "US", "NZ"]);
+  assert.equal(META_ADS_OBJECTIVE, "OUTCOME_SALES");
+  assert.equal(META_ADS_OPTIMIZATION_GOAL, "OFFSITE_CONVERSIONS");
+  assert.deepEqual(metaPurchasePromotedObject("1435089141828956"), {
+    pixel_id: "1435089141828956",
+    custom_event_type: "PURCHASE",
+  });
   const source = readFileSync(new URL("./meta-ads.ts", import.meta.url), "utf8");
   const budget = readFileSync(new URL("./meta-budget.ts", import.meta.url), "utf8");
   assert.match(source, /Merry Christmas Santa Graphic T-Shirt/);
@@ -187,9 +205,19 @@ test("ad creative uses the Santa shirt photo and the shipping countries", () => 
   assert.doesNotMatch(budget, /Fern Star|travel bag/i);
   assert.match(source, /metaAdStorySpec/);
   assert.match(source, /metaAdTargeting/);
-  assert.match(source, /creativeImageUrl !== META_ADS_IMAGE_URL/);
+  assert.match(source, /creativeImageUrl === META_ADS_VIDEO_ID/);
+  assert.match(source, /META_ADS_CREATIVE_ID/);
+  assert.match(source, /metaPurchasePromotedObject/);
+  assert.match(source, /META_ADS_OBJECTIVE/);
+  assert.match(source, /META_ADS_OPTIMIZATION_GOAL/);
   assert.match(source, /creative: \{ creative_id: creativeId \}/);
   assert.match(source, /metaAdSetRegulation\(\)/);
+  assert.doesNotMatch(source, /OUTCOME_TRAFFIC/);
+  assert.doesNotMatch(source, /LINK_CLICKS/);
+  assert.doesNotMatch(budget, /OUTCOME_TRAFFIC/);
+  assert.doesNotMatch(budget, /LINK_CLICKS/);
+  assert.doesNotMatch(budget, /GELATO_COUNTRY_CODES/);
+  assert.match(budget, /act_1406796214350184/);
   assert.equal(metaAdSetRegulation().dsa_beneficiary, "Fernora");
   assert.equal(metaAdSetRegulation().dsa_payor, "Fernora");
   assert.deepEqual(metaAdSetRegulation().regional_regulated_categories, ["SINGAPORE_UNIVERSAL"]);
